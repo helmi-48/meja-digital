@@ -311,7 +311,7 @@ function vm() {
   const byJ = {}; [...JK, 'inbox'].forEach((k) => { byJ[k] = active.filter((t) => (t.j || 'inbox') === k); });
   const focusTask = targets.find((t) => !t.done) || active[0];
   return { now, today, nowMin, prayers: pts, active, targets, week, byJ, focusTask,
-    agenda: agendaFor(today, nowMin, today), upcoming: upcoming(now, nowMin, today), tomorrow: ymd(addDays(now, 1)),
+    agenda: agendaFor(today, nowMin, today), upcoming: upcoming(now, nowMin, today), quote: currentQuote(), tomorrow: ymd(addDays(now, 1)),
     day: HARI[now.getDay()], dayAr: HARI_AR[now.getDay()], dateLong: now.getDate() + ' ' + BULAN[now.getMonth()] + ' ' + now.getFullYear(),
     dateShort: now.getDate() + ' ' + BULAN[now.getMonth()].slice(0, 3), hijri: hijri(now), city: (CITIES[D.city] || ['Lokasi kustom'])[0] };
 }
@@ -428,7 +428,7 @@ function dKelas(v) {
       <div><div style="font:700 26px 'Space Mono',monospace;color:#B3392A">${v.week.late}</div><div style="font-size:11px;font-weight:800">telat</div></div>
     </div>
   </div>
-  <svg class="a" aria-hidden="true" viewBox="0 0 120 140" width="110" height="128" style="left:1230px;top:560px;filter:drop-shadow(0 8px 6px rgba(40,25,10,.35))"><rect x="30" y="24" width="6" height="60" rx="2" fill="#F2C14E" transform="rotate(-12 33 54)"/><rect x="50" y="10" width="6" height="74" rx="2" fill="#3D5C7C"/><rect x="70" y="20" width="6" height="64" rx="2" fill="#C0512E" transform="rotate(10 73 52)"/><path d="M20 60 H100 L92 136 H28 Z" fill="#3E6B4F"/><rect x="20" y="60" width="80" height="10" fill="#2F5440"/></svg>`;
+  <button class="a" data-act="quote" title="Ketuk untuk kalimat berikutnya" style="left:1180px;top:552px;width:236px;height:210px;background:#FFFDF6;border:10px solid #8B5A35;border-radius:4px;box-shadow:0 10px 10px rgba(40,25,10,.35);padding:10px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;color:#2A2622">${quoteInner(v.quote, { ar: 26, id: 13, idFont: "Nunito,sans-serif", tag: '#3E6B4F' })}</button>`;
 }
 
 /* ================= MEJA KAYU · PC ================= */
@@ -506,7 +506,7 @@ function dKayu(v) {
   <div class="a" style="left:990px;top:628px;width:180px;height:150px;background:#F6D66B;padding:14px;transform:rotate(-5deg);filter:drop-shadow(0 10px 8px rgba(50,25,8,.45))">
     <textarea class="note" data-note="b" aria-label="Sticky note" style="height:100%;font-family:Caveat,cursive;font-size:25px;font-weight:700;line-height:1.05;color:#2A2622">${esc(D.notes.b)}</textarea>
   </div>
-  <svg class="a" aria-hidden="true" viewBox="0 0 60 30" width="60" height="30" style="left:1200px;top:700px;transform:rotate(30deg)"><path d="M10 8 h38 a7 7 0 0 1 0 14 h-34 a5 5 0 0 1 0 -10 h30" fill="none" stroke="#C9CDD2" stroke-width="3"/></svg>`;
+  <button class="a" data-act="quote" title="Ketuk untuk kalimat berikutnya" style="left:1196px;top:640px;width:220px;height:150px;transform:rotate(3deg);background:#FBF7EE;border:0;border-top:7px solid #C0512E;box-shadow:0 10px 8px rgba(50,25,8,.45);padding:10px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;color:#2A2622">${quoteInner(v.quote, { ar: 22, id: 19, idFont: "Caveat,cursive", tag: '#C0512E' })}</button>`;
 }
 
 /* ================= MEJA KANTOR · PC ================= */
@@ -588,7 +588,7 @@ function dKantor(v) {
   <div class="a" style="left:1040px;top:612px;width:170px;height:150px;background:#FFE08A;transform:rotate(5deg);padding:14px;box-shadow:0 8px 10px rgba(30,35,40,.2)">
     <textarea class="note" data-note="b" aria-label="Sticky note" style="height:100%;font-family:Caveat,cursive;font-size:24px;font-weight:700;line-height:1.05;color:#24282E">${esc(D.notes.b)}</textarea>
   </div>
-  <svg class="a" aria-hidden="true" viewBox="0 0 150 150" width="140" height="140" style="left:1260px;top:640px;filter:drop-shadow(0 10px 8px rgba(30,35,40,.35))"><path d="M118 62 a20 20 0 0 1 0 30" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/><circle cx="68" cy="75" r="56" fill="#fff"/><circle cx="68" cy="75" r="46" fill="#6B4226"/></svg>`;
+  <button class="a" data-act="quote" title="Ketuk untuk kalimat berikutnya" style="left:1228px;top:604px;width:194px;height:180px;background:#fff;border:0;border-top:6px solid #2C8A5A;box-shadow:0 8px 12px rgba(30,35,40,.22);padding:10px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;color:#24282E">${quoteInner(v.quote, { ar: 21, id: 12, idFont: "Nunito,sans-serif", tag: '#2C8A5A' })}</button>`;
 }
 
 /* ================= HP ================= */
@@ -615,6 +615,7 @@ function pKelas(v) {
     </div>
   </div>
   <div class="a" style="left:16px;top:424px;width:380px;background:#1A1A1D;border:6px solid #5B3A22;border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px">${pr}</div>
+  <button class="a clip" data-act="quote" style="left:16px;top:480px;width:380px;height:26px;border:0;background:transparent;font:italic 700 13px Nunito,sans-serif;color:#3E6B4F;text-align:center">“${esc(v.quote.id)}”</button>
   <div class="a" style="left:16px;top:512px;width:380px;height:282px;background:#3D5C7C;border:8px solid #B98A5E;border-radius:4px;padding:10px;filter:drop-shadow(0 8px 6px rgba(40,50,30,.3));display:flex;flex-direction:column">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="background:#F2C14E;font-size:12px;font-weight:800;letter-spacing:2px;padding:3px 10px;transform:rotate(-2deg)">MADING TUGAS</span><span style="font-size:12px;font-weight:800;color:#fff">${v.active.length} aktif</span></div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:1;min-height:0;align-content:start">${cards}</div>
@@ -639,7 +640,8 @@ function pKayu(v) {
     <div style="flex:1;min-height:0;overflow:hidden;margin-top:6px">${ag}</div>
     ${v.upcoming[0] ? `<div class="clip" style="font-size:13px;font-weight:700;color:#6B6258;border-top:1.5px dashed #CFC4AE;padding-top:4px">Mendatang: ${esc(v.upcoming[0].day)} · ${esc(v.upcoming[0].title)}${v.upcoming.length > 1 ? ` (+${v.upcoming.length - 1})` : ''}</div>` : ''}
   </div>
-  <div class="a" style="left:22px;top:530px;width:368px;filter:drop-shadow(0 8px 8px rgba(50,25,8,.4))">${phoneFolders(v)}</div>`;
+  <div class="a" style="left:22px;top:530px;width:368px;filter:drop-shadow(0 8px 8px rgba(50,25,8,.4))">${phoneFolders(v)}</div>
+  <button class="a clip" data-act="quote" style="left:22px;top:804px;width:368px;height:30px;border:0;background:rgba(251,247,238,.85);border-radius:8px;padding:0 10px;font:700 16px Caveat,cursive;color:#2A2622">“${esc(v.quote.id)}”</button>`;
 }
 function phoneFolders(v) {
   const order = [...JK, ...(v.byJ.inbox.length ? ['inbox'] : [])];
@@ -670,6 +672,7 @@ function pKantor(v) {
       <div style="text-align:right;font-size:12px;font-weight:800;line-height:1.4">${esc(v.day)}, ${esc(v.dateShort)}<br><span style="color:#9AA3AD;font-weight:700">${esc(v.hijri)}</span></div></div>
     <div style="font-size:12px;font-weight:800;color:#FFD36B;margin:6px 0 8px">Berikutnya: <span data-b="next"></span></div>
     <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px">${pr}</div>
+    <button class="clip" data-act="quote" style="display:block;width:100%;margin-top:6px;border:0;background:transparent;padding:0;font:italic 700 12px Nunito,sans-serif;color:#C9D2DA;text-align:center">“${esc(v.quote.id)}”</button>
   </div>
   <div class="a" style="left:16px;top:226px;width:380px;background:#fff;border-radius:12px;padding:6px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;box-shadow:0 6px 10px rgba(30,35,40,.15)">${strip}</div>
   <div class="a" style="left:16px;top:314px;width:380px;height:204px;background:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 6px 10px rgba(30,35,40,.15);display:flex;flex-direction:column">
@@ -840,6 +843,39 @@ function ringkas(raw) {
   return { title: from ? t + ' — ' + from : t, from };
 }
 
+/* ---------- kalimat bijak (mahfuzhat), berganti tiap 3 jam; ketuk untuk berikutnya ---------- */
+const QUOTES = [
+  ['مَنْ جَدَّ وَجَدَ', 'Siapa bersungguh-sungguh, ia akan berhasil.'],
+  ['مَنْ صَبَرَ ظَفِرَ', 'Siapa bersabar, ia akan beruntung.'],
+  ['مَنْ سَارَ عَلَى الدَّرْبِ وَصَلَ', 'Siapa berjalan di jalannya, ia akan sampai.'],
+  ['مَنْ زَرَعَ حَصَدَ', 'Siapa menanam, ia akan menuai.'],
+  ['اِصْبِرْ تَنَلْ', 'Bersabarlah, niscaya engkau meraihnya.'],
+  ['الصَّبْرُ مِفْتَاحُ الْفَرَجِ', 'Sabar adalah kunci kelapangan.'],
+  ['الْوَقْتُ كَالسَّيْفِ', 'Waktu bagaikan pedang: gunakan, atau ia memotongmu.'],
+  ['خَيْرُ جَلِيسٍ فِي الزَّمَانِ كِتَابٌ', 'Sebaik-baik teman duduk sepanjang masa adalah buku.'],
+  ['الْعِلْمُ بِلَا عَمَلٍ كَالشَّجَرِ بِلَا ثَمَرٍ', 'Ilmu tanpa amal bagai pohon tanpa buah.'],
+  ['آفَةُ الْعِلْمِ النِّسْيَانُ', 'Penyakit ilmu adalah lupa — maka catatlah.'],
+  ['قِيمَةُ الْمَرْءِ مَا يُحْسِنُهُ', 'Nilai seseorang ada pada apa yang ia kerjakan dengan baik.'],
+  ['مَنْ عَرَفَ بُعْدَ السَّفَرِ اسْتَعَدَّ', 'Siapa tahu jauhnya perjalanan, ia akan bersiap.'],
+  ['سَلَامَةُ الْإِنْسَانِ فِي حِفْظِ اللِّسَانِ', 'Keselamatan manusia ada pada menjaga lisannya.'],
+  ['الْعَقْلُ السَّلِيمُ فِي الْجِسْمِ السَّلِيمِ', 'Akal yang sehat ada pada tubuh yang sehat.'],
+  ['إِذَا صَدَقَ الْعَزْمُ وَضَحَ السَّبِيلُ', 'Bila tekad sungguh-sungguh, jalan pun menjadi terang.'],
+  ['مَنْ قَلَّ صِدْقُهُ قَلَّ صَدِيقُهُ', 'Siapa sedikit kejujurannya, sedikit pula temannya.'],
+  ['جَرِّبْ وَلَاحِظْ تَكُنْ عَارِفًا', 'Cobalah dan perhatikan, niscaya engkau menjadi tahu.'],
+  ['التَّكْرَارُ أُمُّ الْعِلْمِ', 'Pengulangan adalah induk ilmu.']
+];
+function currentQuote() {
+  const n = QUOTES.length, base = Math.floor(Date.now() / (3 * 3600e3));
+  const i = (((base + (D.quoteOff || 0)) % n) + n) % n;
+  return { ar: QUOTES[i][0], id: QUOTES[i][1] };
+}
+function quoteInner(q, o) {
+  const len = q.ar.length, ar = len > 32 ? o.ar - 5 : len > 22 ? o.ar - 2 : o.ar;
+  return `<span style="font-size:10px;font-weight:800;letter-spacing:2px;color:${o.tag};font-family:Nunito,sans-serif">MAHFUZHAT</span>
+    <span lang="ar" dir="rtl" style="font-family:Amiri,serif;font-weight:700;font-size:${ar}px;line-height:1.5">${esc(q.ar)}</span>
+    <span style="font-family:${o.idFont};font-size:${o.id}px;font-weight:700;line-height:1.25">${esc(q.id)}</span>`;
+}
+
 /* ---------- agenda mendatang & sisa data contoh ---------- */
 function upcoming(now, nowMin, today) {
   const out = [];
@@ -931,6 +967,7 @@ stage.addEventListener('click', (e) => {
   e.preventDefault();
   if (act === 'auth') { authDo(el.dataset.k); return; }
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
+  if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
   else if (act === 'kind') { const keep = stage.querySelector('#f-title').value, kj = stage.querySelector('#f-j').value; ui.modal.kind = el.dataset.kind; ui.modal.j = kj; render(); stage.querySelector('#f-title').value = keep; }
   else if (act === 'edit-task') { const t = D.tasks.find((x) => x.id === el.dataset.id); if (t) { ui.modal = { type: 'edit', kind: 'task', item: { ...t, j: t.j === 'inbox' ? '' : t.j } }; render(); } }
