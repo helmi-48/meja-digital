@@ -161,12 +161,12 @@ function subscribe() {
   CL.unsub.forEach((f) => f()); CL.unsub = [];
   if (!CL.user) return;
   const { collection, doc, onSnapshot } = CL.fb, uid = CL.user.uid;
-  const first = { tasks: true, agenda: true };
+  const first = { tasks: true, agenda: true }, wasSample = D.sample;
   const watch = (name) => onSnapshot(collection(CL.db, 'users', uid, name), (snap) => {
     const arr = snap.docs.map((d) => d.data());
     if (first[name]) {
       first[name] = false;
-      if (!arr.length && !D.sample && D[name].length) { D[name].forEach((x) => remotePut(name, x)); return; }
+      if (!arr.length && !wasSample && D[name].length) { D[name].forEach((x) => remotePut(name, x)); return; }
     }
     D[name] = arr; D.sample = false; save(); softRender();
   }, (er) => { CL.err = 'Sinkron gagal: ' + er.code; softRender(); });
@@ -311,7 +311,7 @@ function vm() {
   const byJ = {}; [...JK, 'inbox'].forEach((k) => { byJ[k] = active.filter((t) => (t.j || 'inbox') === k); });
   const focusTask = targets.find((t) => !t.done) || active[0];
   return { now, today, nowMin, prayers: pts, active, targets, week, byJ, focusTask,
-    agenda: agendaFor(today, nowMin, today), tomorrow: ymd(addDays(now, 1)),
+    agenda: agendaFor(today, nowMin, today), upcoming: upcoming(now, nowMin, today), tomorrow: ymd(addDays(now, 1)),
     day: HARI[now.getDay()], dayAr: HARI_AR[now.getDay()], dateLong: now.getDate() + ' ' + BULAN[now.getMonth()] + ' ' + now.getFullYear(),
     dateShort: now.getDate() + ' ' + BULAN[now.getMonth()].slice(0, 3), hijri: hijri(now), city: (CITIES[D.city] || ['Lokasi kustom'])[0] };
 }
@@ -348,7 +348,7 @@ const modeLabel = () => (D.timer.mode === 'fokus' ? 'FOKUS' : 'ISTIRAHAT');
 
 /* ================= RUANG KELAS · PC ================= */
 function dKelas(v) {
-  const rows = v.agenda.slice(0, 7).map((a) => `
+  const rows = v.agenda.slice(0, v.upcoming.length ? 5 : 7).map((a) => `
     <div style="display:flex;align-items:center;gap:12px;font-size:23px;padding:3px 0;${a.past ? 'opacity:.42;text-decoration:line-through;' : ''}${a.next ? 'color:#fff;text-shadow:0 0 2px #fff;' : ''}">
       <span style="width:116px;flex-shrink:0;font-size:20px">${esc(a.timeLabel)}${a.end && !a.isDue ? '' : ''}</span>
       <span style="width:12px;height:12px;border-radius:50%;flex-shrink:0;background:${J[a.j || 'inbox'].ch}"></span>
@@ -389,6 +389,7 @@ function dKelas(v) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px"><span style="font-size:40px;border-bottom:3px solid rgba(243,241,230,.7)">Agenda hari ini</span>
         <button data-act="add" data-kind="agenda" style="background:transparent;border:2px dashed rgba(243,241,230,.6);color:#F3F1E6;border-radius:8px;padding:4px 14px;font:20px 'Gochi Hand',cursive;min-height:40px">+ tulis agenda</button></div>
       <div style="flex:1;min-height:0;overflow:hidden">${rows}</div>
+      ${v.upcoming.length ? `<div style="border-top:2px dashed rgba(243,241,230,.35);padding-top:6px;margin-top:4px"><div style="font-size:19px;color:#F6E3A1">Agenda mendatang</div>${v.upcoming.slice(0, 3).map((u) => `<div style="display:flex;gap:10px;align-items:center;font-size:18px;line-height:1.3"><span style="width:116px;flex-shrink:0;color:#D9D4C8">${esc(u.day)}</span><span style="width:10px;height:10px;border-radius:50%;flex-shrink:0;background:${J[u.j || 'inbox'].ch}"></span>${upTitle(u, 'flex:1;font-size:18px;' + (u.isDue ? 'color:#FFB4A8' : ''))}</div>`).join('')}${v.upcoming.length > 3 ? `<div style="font-size:15px;color:#D9D4C8">+${v.upcoming.length - 3} lagi dalam 7 hari</div>` : ''}</div>` : ''}
       <div style="font-size:20px;color:#F6E3A1">berikutnya → <span data-b="next"></span></div>
     </div>
     <div class="a" style="left:60px;right:60px;bottom:-14px;height:14px;background:#6E4527;border-radius:0 0 4px 4px"></div>
@@ -448,7 +449,7 @@ function folderStack(v, opt) {
   }).join('');
 }
 function dKayu(v) {
-  const ag = v.agenda.slice(0, 9).map((a) => `
+  const ag = v.agenda.slice(0, v.upcoming.length ? 7 : 9).map((a) => `
     <div style="display:flex;align-items:center;gap:10px;height:34px;${a.past ? 'opacity:.45;text-decoration:line-through' : ''}">
       <span style="width:50px;flex-shrink:0;font:700 12px 'Space Mono',monospace">${esc(a.isDue ? 'tggt' : (a.time || 'hari'))}</span>
       <span style="width:10px;height:10px;border-radius:50%;flex-shrink:0;background:${J[a.j || 'inbox'].c}"></span>
@@ -467,6 +468,7 @@ function dKayu(v) {
       <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:Caveat,cursive;font-size:46px;font-weight:700;line-height:.9;color:#C0512E">${esc(v.day)}</span><span style="font-family:Amiri,serif;font-size:22px;font-weight:700;color:#8C5E38" lang="ar" dir="rtl">${v.dayAr}</span></div>
       <div style="font-size:13px;font-weight:700;color:#6B6258;margin:4px 0 14px">${esc(v.dateLong)} · ${esc(v.hijri)}</div>
       <div style="flex:1;min-height:0;overflow:hidden">${ag}</div>
+      ${v.upcoming.length ? `<div style="border-top:1.5px dashed #CFC4AE;padding-top:6px"><div style="font-family:Caveat,cursive;font-size:22px;font-weight:700;color:#8C5E38;line-height:1">Mendatang</div>${v.upcoming.slice(0, 3).map((u) => `<div style="display:flex;gap:8px;align-items:center;height:24px;font-size:13px"><span style="width:112px;flex-shrink:0;white-space:nowrap;font-weight:800;color:#6B6258">${esc(u.day)}</span><span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${J[u.j || 'inbox'].c}"></span>${upTitle(u, 'flex:1;font-weight:700;' + (u.isDue ? 'color:#B3392A' : ''))}</div>`).join('')}${v.upcoming.length > 3 ? `<div style="font-size:11px;font-weight:700;color:#8C8379">+${v.upcoming.length - 3} lagi dalam 7 hari</div>` : ''}</div>` : ''}
       <button data-act="add" data-kind="agenda" style="align-self:flex-start;background:none;border:0;padding:4px 0;font-family:Caveat,cursive;font-size:22px;color:#3D6A8E;min-height:36px">+ tambah agenda…</button>
     </div>
     <div style="width:26px;background:#E9E1D0;display:flex;flex-direction:column;justify-content:space-around;align-items:center;padding:10px 0">${'<span style="width:22px;height:10px;border:3px solid #6E6E72;border-radius:6px"></span>'.repeat(12)}</div>
@@ -608,6 +610,7 @@ function pKelas(v) {
         <div style="text-align:right"><div style="font-family:Amiri,serif;font-size:22px;font-weight:700;color:#F6E3A1;line-height:1" lang="ar" dir="rtl">${v.dayAr}</div><div style="font-size:15px">${esc(v.day)}, ${esc(v.dateShort)} · ${esc(v.hijri.replace(/ \d+ H$/, ''))}</div></div></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 2px"><span style="font-size:26px;border-bottom:2px solid rgba(243,241,230,.6)">Agenda hari ini</span><button data-act="add" data-kind="agenda" style="background:none;border:2px dashed rgba(243,241,230,.6);color:#F3F1E6;border-radius:8px;padding:2px 10px;font:17px 'Gochi Hand',cursive;min-height:36px">+ tulis</button></div>
       <div style="flex:1;min-height:0;overflow:hidden">${rows}</div>
+      ${v.upcoming[0] ? `<div class="clip" style="font-size:16px;color:#D9D4C8">mendatang: ${esc(v.upcoming[0].day)} · ${esc(v.upcoming[0].title)}${v.upcoming.length > 1 ? ` (+${v.upcoming.length - 1})` : ''}</div>` : ''}
       <div style="font-size:16px;color:#F6E3A1">berikutnya → <span data-b="next"></span></div>
     </div>
   </div>
@@ -634,6 +637,7 @@ function pKayu(v) {
   <div class="a" style="left:24px;top:206px;width:364px;height:306px;background:#FBF7EE;border-radius:6px;padding:16px 18px;transform:rotate(1deg);filter:drop-shadow(0 10px 10px rgba(50,25,8,.45));background-image:repeating-linear-gradient(180deg,transparent 0,transparent 33px,#E4DCCB 33px,#E4DCCB 34px);background-position:0 62px;border-left:14px solid #C0512E;display:flex;flex-direction:column">
     <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:Caveat,cursive;font-size:32px;font-weight:700;line-height:1;color:#C0512E">Agenda hari ini</span><button data-act="add" data-kind="agenda" style="background:none;border:0;font-family:Caveat,cursive;font-size:22px;color:#3D6A8E;min-height:36px">+ tambah</button></div>
     <div style="flex:1;min-height:0;overflow:hidden;margin-top:6px">${ag}</div>
+    ${v.upcoming[0] ? `<div class="clip" style="font-size:13px;font-weight:700;color:#6B6258;border-top:1.5px dashed #CFC4AE;padding-top:4px">Mendatang: ${esc(v.upcoming[0].day)} · ${esc(v.upcoming[0].title)}${v.upcoming.length > 1 ? ` (+${v.upcoming.length - 1})` : ''}</div>` : ''}
   </div>
   <div class="a" style="left:22px;top:530px;width:368px;filter:drop-shadow(0 8px 8px rgba(50,25,8,.4))">${phoneFolders(v)}</div>`;
 }
@@ -713,7 +717,7 @@ function modalHtml() {
       <div class="fld"><label for="f-json">Data (JSON)</label><textarea id="f-json" rows="4">${esc(JSON.stringify({ tasks: D.tasks, agenda: D.agenda, notes: D.notes, sessions: D.sessions }))}</textarea></div>
       <div class="acts"><button class="b2" data-act="copy-json">Salin</button><button class="b2" data-act="import-json">Impor dari teks di atas</button></div>
       <h3>Data contoh</h3>
-      <div class="acts" style="justify-content:flex-start">${D.sample ? '<button class="b3" data-act="clear-sample" style="margin-right:0">Hapus data contoh</button>' : ''}<button class="b3" data-act="reset-all" style="margin-right:0">Reset semua data</button></div>
+      <div class="acts" style="justify-content:flex-start">${D.sample ? '<button class="b3" data-act="clear-sample" style="margin-right:0">Hapus data contoh</button>' : sampleLeft().n ? `<button class="b3" data-act="clear-left" style="margin-right:0">Hapus ${sampleLeft().n} data contoh</button>` : ''}<button class="b3" data-act="reset-all" style="margin-right:0">Reset semua data</button></div>
       <div class="acts" style="margin-top:16px"><button class="b1" data-act="close">Tutup</button></div>
     </div></div>`;
   }
@@ -764,7 +768,9 @@ function render() {
     ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task">＋ Tambah</button><button data-act="paste">Tempel WA</button><button data-act="cycle">Tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
     : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
+  const left = sampleLeft();
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
+    : (left.n && !D.keepSample) ? `<div class="banner" style="${bpos}">Ada ${left.n} data contoh tersisa<button data-act="clear-left">Hapus</button><button data-act="keep-left" style="background:transparent;color:#fff;text-decoration:underline">Biarkan</button></div>`
     : (CL.ready && !CL.user) ? `<div class="banner" style="${bpos}">Belum masuk — data belum tersinkron<button data-act="settings">Masuk</button></div>` : '';
   stage.innerHTML = scene + ctrl + banner + modalHtml() + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '');
   layout(); tick(true);
@@ -832,6 +838,30 @@ function ringkas(raw) {
   if (!t) t = (parts[0] || '').slice(0, 80);
   t = t.charAt(0).toUpperCase() + t.slice(1);
   return { title: from ? t + ' — ' + from : t, from };
+}
+
+/* ---------- agenda mendatang & sisa data contoh ---------- */
+function upcoming(now, nowMin, today) {
+  const out = [];
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(now, i), ds = ymd(d);
+    const lbl = HARI[d.getDay()].slice(0, 3) + ' ' + d.getDate();
+    agendaFor(ds, nowMin, today).forEach((a) => out.push({ ...a, day: lbl + (a.isDue ? '' : a.time ? ' · ' + a.time.replace(':', '.') : '') }));
+  }
+  return out;
+}
+const upTitle = (u, style) => (u.isDue
+  ? `<button class="lnk clip" data-act="edit-task" data-id="${esc(u.id)}" style="${style}">${esc(u.title)}</button>`
+  : `<button class="lnk clip" data-act="edit-agenda" data-id="${esc(u.id)}" style="${style}">${esc(u.title)}</button>`);
+const SAMPLE_AG = ['Mengajar Bahasa Arab VII-A', 'Rapat koordinasi BAAK', 'Verifikasi berkas yudisium', 'Konsultasi orang tua siswa', 'Sesi kerja: notulen prodi', 'Mengajar Bahasa Arab VII-B', 'Verifikasi yudisium sesi 3'];
+const SAMPLE_T = ['Rekap nilai UTS kelas VII', 'Surat edaran jadwal UAS', 'Notulen rapat prodi', 'Cek absensi pekan ini', 'Draf kalender akademik', 'Siapkan materi bab 5', 'Servis motor', 'Rapikan arsip SK'];
+const SAMPLE_NOTES = ['Bawa flashdisk buat rapat BAAK.\nTanya Kaprodi soal notulen.', 'Jangan lupa minum air & istirahat'];
+function sampleLeft() {
+  if (D.sample) return { n: 0, ag: [], t: [], notes: false };
+  const ag = D.agenda.filter((a) => SAMPLE_AG.includes(a.title));
+  const t = D.tasks.filter((x) => SAMPLE_T.includes(x.title) && !x.src && !x.note);
+  const notes = D.notes && (D.notes.a === SAMPLE_NOTES[0] || D.notes.b === SAMPLE_NOTES[1]);
+  return { n: ag.length + t.length, ag, t, notes };
 }
 
 /* ---------- actions ---------- */
@@ -932,6 +962,8 @@ stage.addEventListener('click', (e) => {
       ui.modal = null; toast('Data diimpor'); render();
     } catch (er) { toast('Teks data tidak dikenali'); }
   }
+  else if (act === 'clear-left') { const L = sampleLeft(); L.ag.forEach((a) => delItem('agenda', a.id)); L.t.forEach((t) => delItem('tasks', t.id)); if (L.notes) { D.notes = { a: '', b: '' }; save(); remoteMeta({ notes: D.notes }); } ui.modal = null; toast(L.n + ' data contoh dihapus'); render(); }
+  else if (act === 'keep-left') { D.keepSample = true; save(); render(); }
   else if (act === 'clear-sample') { if (el.dataset.confirm !== '1' && ui.modal) { el.dataset.confirm = '1'; el.textContent = 'Yakin? Tekan sekali lagi'; return; } D.tasks = []; D.agenda = []; D.sessions = []; D.notes = { a: '', b: '' }; D.sample = false; save(); ui.modal = null; toast('Data contoh dihapus'); render(); }
   else if (act === 'reset-all') { if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Yakin? Semua data hilang'; return; } D.tasks.forEach((x) => remoteDel('tasks', x.id)); D.agenda.forEach((x) => remoteDel('agenda', x.id)); remoteMeta({ notes: { a: '', b: '' }, sessions: [] }); const th = D.theme; D = seed(); D.theme = th; D.sample = false; D.tasks = []; D.agenda = []; D.notes = { a: '', b: '' }; save(); ui.modal = null; toast('Semua data direset'); render(); }
 });
