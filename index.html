@@ -717,18 +717,19 @@ function modalHtml() {
       <div class="acts" style="margin-top:16px"><button class="b1" data-act="close">Tutup</button></div>
     </div></div>`;
   }
-  const isTask = m.kind === 'task', it = m.item || (m.share ? { title: (m.share.split('\n').find((l) => l.trim()) || '').trim().slice(0, 120), note: m.share } : {});
+  const isTask = m.kind === 'task', it = m.item || (m.share ? { title: ringkas(m.share).title, note: m.share } : {});
   const today = ymd(new Date());
   return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
     <h2 id="mt">${m.item ? (isTask ? 'Ubah tugas' : 'Ubah agenda') : 'Tambah baru'}</h2>
     ${m.item ? '' : `<div class="seg"><button data-act="kind" data-kind="task" class="${isTask ? 'on' : ''}">Tugas</button><button data-act="kind" data-kind="agenda" class="${!isTask ? 'on' : ''}">Agenda</button></div>`}
     <div class="fld"><label for="f-title">${isTask ? 'Judul tugas' : 'Nama kegiatan'}</label><textarea id="f-title" rows="2" placeholder="${isTask ? 'Ketik atau tempel instruksi dari WhatsApp…' : 'Misal: Rapat koordinasi BAAK'}">${esc(it.title || '')}</textarea></div>
+    ${isTask ? '<button class="b2" data-act="paste-in" style="margin:-4px 0 12px;min-height:36px;padding:6px 12px">Tempel pesan yang disalin</button>' : ''}
     <div class="fld"><label for="f-j">Tanggung jawab</label><select id="f-j">${jOpts(it.j ?? m.j ?? '')}</select></div>
     ${isTask ? `
       <div class="row2"><div class="fld"><label for="f-p">Prioritas</label><select id="f-p">${[1, 2, 3].map((p) => `<option value="${p}" ${(it.p || 2) === p ? 'selected' : ''}>${['', 'P1 · Mendesak', 'P2 · Menengah', 'P3 · Jangka panjang'][p]}</option>`).join('')}</select></div>
       <div class="fld"><label for="f-due">Tenggat (opsional)</label><input id="f-due" type="date" value="${esc(it.due || '')}"></div></div>
       <div class="fld"><label for="f-note">Keterangan / isi pesan (opsional)</label><textarea id="f-note" rows="${m.share || it.note ? 4 : 2}">${esc(it.note || '')}</textarea></div>
-      ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diambil dari baris pertama pesan, silakan disingkat.</p>` : ''}
+      ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diringkas otomatis dari pesan; isi lengkapnya tetap ada di Keterangan. Ubah bila kurang pas.</p>` : ''}
       <label class="chkline"><input type="checkbox" id="f-wait" ${it.waiting ? 'checked' : ''}> Menunggu pihak lain</label>
       ${it.done ? '<label class="chkline"><input type="checkbox" id="f-done" checked> Sudah selesai</label>' : ''}`
     : `
@@ -760,8 +761,8 @@ function render() {
   const v = vm(), t = theme(), ph = isPhone();
   const scene = ph ? { kelas: pKelas, kayu: pKayu, kantor: pKantor }[t](v) : { kelas: dKelas, kayu: dKayu, kantor: dKantor }[t](v);
   const ctrl = ph
-    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task">＋ Tambah</button><button data-act="cycle">Ganti tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
-    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
+    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task">＋ Tambah</button><button data-act="paste">Tempel WA</button><button data-act="cycle">Tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
+    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
     : (CL.ready && !CL.user) ? `<div class="banner" style="${bpos}">Belum masuk — data belum tersinkron<button data-act="settings">Masuk</button></div>` : '';
@@ -795,7 +796,62 @@ function tick(force) {
 let toastT;
 function toast(msg) { ui.toast = msg; clearTimeout(toastT); toastT = setTimeout(() => { ui.toast = ''; const t = stage.querySelector('.toast'); if (t) t.remove(); }, 2600); const old = stage.querySelector('.toast'); if (old) old.textContent = msg; else stage.insertAdjacentHTML('beforeend', `<div class="toast">${esc(msg)}</div>`); }
 
+
+/* ---------- ringkas pesan WhatsApp menjadi judul tugas (aturan sederhana, tanpa internet) ---------- */
+const HONOR = /\b(syeh|syekh|syaikh|syaikhuna|ustadz|ustaz|ustadzah|ustazah|ust|pak|bapak|bu|ibu|kak|akhi|akh|ukhti|antum|mas|mbak|mba|bang)\b\.?,?/gi;
+const GREET = /^(assalam|asalam|aslm|salam|selamat (pagi|siang|sore|malam)\b|bismillah|halo\b|hallo\b|hai\b|permisi\b|afwan\b|maaf\b|mohon maaf\b|punten\b|pagi\b|siang\b|sore\b|malam\b)/i;
+const GREET_PRE = /^(assalam\S*|asalam\S*|salam|selamat (pagi|siang|sore|malam)|halo|hai|permisi|afwan|punten)[^,.]*[,.]\s*/i;
+const INTRO = /^(ana|saya|aku|nama saya|ini)\b/i;
+const ANNOUNCE = /^(dengan hormat,?\s*|bersama ini,?\s*)?(diberitahukan|disampaikan|diinformasikan|kami informasikan|kami sampaikan|perlu diketahui)\s+(kepada [^,]+,\s*)?(bahwa\s+)?/i;
+const THANKS = /^(terima ?kasih|trims|makasih|matur nuwun|jazak|jazaak|syukran|syukron|barakallah|baarakallah|wassalam|was?salamu)/i;
+const FILLER = /^(izin|ijin|mohon|tolong|minta tolong|minta|mau|ingin|bisa|boleh|kalau bisa|klo bisa|mohon bantuan|bantu|saya|ana|kami|apakah|apa)[\s,]+/i;
+function ringkas(raw) {
+  const text = String(raw || '').trim();
+  const nm = text.match(/\b(?:[Aa]na|[Ss]aya|[Aa]ku|[Nn]ama saya|[Ii]ni)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  const from = nm && !/^(Syeh|Syekh|Ustadz|Pak|Bu|Ibu|Kak|Mau|Izin|Mohon)$/.test(nm[1].split(' ')[0]) ? nm[1].split(' ').filter((w) => !/^(Syeh|Syekh|Ustadz|Ust|Pak|Bu|Kak)$/.test(w)).join(' ') : '';
+  const parts = text.split(/\n+|(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+  let core = parts.filter((x) => {
+    const y = x.replace(HONOR, '').replace(/[.,!?]/g, ' ').trim();
+    if (!y) return false;
+    if (GREET.test(x) && y.split(/\s+/).length <= 5) return false;
+    if (THANKS.test(x)) return false;
+    if (/^(afwan|maaf|mohon maaf|punten)\b.*(ganggu|waktu)/i.test(y)) return false;
+    const z = x.replace(GREET_PRE, '').replace(HONOR, ' ').replace(/^[\s,]+/, '');
+    if (INTRO.test(z) && parts.length > 1) return false;
+    return true;
+  });
+  let t = (core[0] || parts[0] || '');
+  t = t.replace(GREET_PRE, '');
+  t = t.replace(HONOR, ' ').replace(/\s+/g, ' ').trim().replace(/^[,.\s]+/, '');
+  t = t.replace(ANNOUNCE, '');
+  let req = false;
+  for (let i = 0; i < 4 && FILLER.test(t); i++) { t = t.replace(FILLER, ''); req = true; }
+  if (req) t = t.replace(/^di(\w{3,}?)kan\b/i, (m, a) => a + 'kan');
+  t = t.replace(/untuk keperluan/gi, 'untuk').replace(/\s*\b(ya|yaa|yah|nggih|njih|ya\s+\w+)\s*[.!?]*$/i, '').replace(/[.!?,\s]+$/, '');
+  if (t.length > 80) t = t.slice(0, 80).replace(/\s+\S*$/, '') + '…';
+  if (!t) t = (parts[0] || '').slice(0, 80);
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return { title: from ? t + ' — ' + from : t, from };
+}
+
 /* ---------- actions ---------- */
+async function pasteClip(inModal) {
+  let txt = '';
+  try { txt = ((await navigator.clipboard.readText()) || '').trim(); } catch (e) { txt = ''; }
+  const src = 'WhatsApp · ' + ymd(new Date());
+  if (!txt) {
+    if (!inModal) openAdd('task');
+    toast('Tidak bisa membaca salinan. Tekan lama kolom judul lalu pilih Tempel.');
+    return;
+  }
+  if (inModal) {
+    const t = stage.querySelector('#f-title'), n = stage.querySelector('#f-note');
+    if (t) t.value = ringkas(txt).title;
+    if (n) n.value = txt;
+    ui.modal.src = src; return;
+  }
+  ui.modal = { type: 'edit', kind: 'task', share: txt, src }; render();
+}
 function openAdd(kind, j) { ui.modal = { type: 'edit', kind: kind || 'task', j: j || '' }; ui.focusFirst = true; render(); }
 function saveForm(markDone) {
   const m = ui.modal, g = (id) => stage.querySelector('#' + id);
@@ -844,6 +900,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'close-bg') { if (e.target === el) { ui.modal = null; render(); } return; }
   e.preventDefault();
   if (act === 'auth') { authDo(el.dataset.k); return; }
+  if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
   else if (act === 'kind') { const keep = stage.querySelector('#f-title').value, kj = stage.querySelector('#f-j').value; ui.modal.kind = el.dataset.kind; ui.modal.j = kj; render(); stage.querySelector('#f-title').value = keep; }
   else if (act === 'edit-task') { const t = D.tasks.find((x) => x.id === el.dataset.id); if (t) { ui.modal = { type: 'edit', kind: 'task', item: { ...t, j: t.j === 'inbox' ? '' : t.j } }; render(); } }
