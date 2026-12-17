@@ -1,0 +1,132 @@
+/**
+ * Meja Digital — jembatan Google Calendar
+ * ---------------------------------------------------------------
+ * Skrip ini berjalan di akun Google PRIBADI Anda (gratis).
+ *  - Menerima agenda & tenggat dari Meja Digital, lalu membuat /
+ *    mengubah / menghapus acaranya di kalender "Meja Digital",
+ *    lengkap dengan pengingat (notifikasi muncul di Google Calendar HP).
+ *  - Mengirim acara dari kalender lain (misalnya kalender kampus/sekolah
+ *    yang dibagikan ke akun ini) agar tampil di wallpaper.
+ *
+ * Jangan bagikan KUNCI di bawah ke orang lain.
+ */
+const KUNCI = 'GANTI_DENGAN_KUNCI_ANDA';
+const NAMA_KALENDER = 'Meja Digital';
+const ZONA = 'Asia/Jakarta';
+
+// Pengingat (menit sebelum acara)
+const PENGINGAT_AGENDA = [30];        // agenda berjam: 30 menit sebelumnya
+const JAM_TENGGAT = '07:00';          // tenggat tugas dibuat sebagai acara pukul 07.00 di hari tenggat
+const PENGINGAT_TENGGAT = [1440, 0];  // H-1 pukul 07.00 dan hari H pukul 07.00
+
+/** Jalankan sekali dari editor untuk memberi izin & membuat kalender. */
+function setup() {
+  const c = kalender_();
+  Logger.log('Siap. Kalender: ' + c.getName());
+}
+
+function kalender_() {
+  const ada = CalendarApp.getCalendarsByName(NAMA_KALENDER);
+  if (ada.length) return ada[0];
+  return CalendarApp.createCalendar(NAMA_KALENDER, { color: CalendarApp.Color.GRAPE, timeZone: ZONA });
+}
+
+function keluar_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function waktu_(tgl, jam) {
+  return Utilities.parseDate(tgl + ' ' + (jam || '00:00'), ZONA, 'yyyy-MM-dd HH:mm');
+}
+
+function cariAcara_(c, id) {
+  if (!id) return null;
+  try { return c.getEventById(id); } catch (e) { return null; }
+}
+
+/** Menerima perubahan dari Meja Digital. */
+function doPost(e) {
+  try {
+    const b = JSON.parse(e.postData.contents);
+    if (b.secret !== KUNCI) return keluar_({ ok: false, error: 'kunci salah' });
+    if (b.ping) return keluar_({ ok: true, pong: true, kalender: NAMA_KALENDER });
+    const c = kalender_();
+    const hasil = (b.ops || []).map(function (op) {
+      try { return terapkan_(c, op); }
+      catch (err) { return { id: op.item && op.item.id, ok: false, error: String(err) }; }
+    });
+    return keluar_({ ok: true, results: hasil });
+  } catch (err) {
+    return keluar_({ ok: false, error: String(err) });
+  }
+}
+
+function terapkan_(c, op) {
+  const it = op.item || {};
+  let ev = cariAcara_(c, it.gcalId);
+  if (op.op === 'delete') {
+    if (ev) ev.deleteEvent();
+    return { id: it.id, ok: true, deleted: true };
+  }
+  const label = it.jn ? ' · ' + it.jn : '';
+  const ket = (it.note ? it.note + '\n\n' : '') + 'Dari Meja Digital';
+  let judul, mulai, selesai, seharian = false, pengingat = [];
+  if (op.kind === 'agenda') {
+    judul = it.title + label;
+    if (it.time) {
+      mulai = waktu_(it.date, it.time);
+      selesai = it.end ? waktu_(it.date, it.end) : new Date(mulai.getTime() + 3600e3);
+      pengingat = PENGINGAT_AGENDA;
+    } else {
+      seharian = true;
+      mulai = waktu_(it.date, '00:00');
+    }
+  } else {
+    judul = '⚑ Tenggat: ' + it.title + label;
+    mulai = waktu_(it.due, JAM_TENGGAT);
+    selesai = new Date(mulai.getTime() + 15 * 60e3);
+    pengingat = PENGINGAT_TENGGAT;
+  }
+  if (ev) {
+    if (seharian) ev.setAllDayDate(mulai); else ev.setTime(mulai, selesai);
+    ev.setTitle(judul);
+    ev.setDescription(ket);
+  } else {
+    ev = seharian
+      ? c.createAllDayEvent(judul, mulai, { description: ket })
+      : c.createEvent(judul, mulai, selesai, { description: ket });
+  }
+  ev.removeAllReminders();
+  pengingat.forEach(function (m) { ev.addPopupReminder(m); });
+  return { id: it.id, ok: true, gcalId: ev.getId() };
+}
+
+/** Mengirim acara dari kalender lain (14 hari ke depan) untuk ditampilkan di wallpaper. */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.secret !== KUNCI) return keluar_({ ok: false, error: 'kunci salah' });
+  const hari = Math.min(31, Number(p.days) || 14);
+  const dari = waktu_(Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd'), '00:00');
+  const sampai = new Date(dari.getTime() + hari * 864e5);
+  const fmt = function (d, f) { return Utilities.formatDate(d, ZONA, f); };
+  const acara = [], daftar = [];
+  CalendarApp.getAllCalendars().forEach(function (c) {
+    const nama = c.getName();
+    if (nama === NAMA_KALENDER) return;
+    daftar.push({ name: nama, color: c.getColor() });
+    c.getEvents(dari, sampai).forEach(function (ev) {
+      if (ev.isAllDayEvent()) {
+        let d = ev.getAllDayStartDate(); const akhir = ev.getAllDayEndDate();
+        for (let i = 0; i < 31 && d < akhir; i++) {
+          if (d >= dari && d < sampai) acara.push({ cal: nama, color: c.getColor(), title: ev.getTitle(), date: fmt(d, 'yyyy-MM-dd'), time: '', end: '' });
+          d = new Date(d.getTime() + 864e5);
+        }
+      } else {
+        const s = ev.getStartTime(), t = ev.getEndTime();
+        acara.push({ cal: nama, color: c.getColor(), title: ev.getTitle(), date: fmt(s, 'yyyy-MM-dd'), time: fmt(s, 'HH:mm'),
+          end: fmt(t, 'yyyy-MM-dd') === fmt(s, 'yyyy-MM-dd') ? fmt(t, 'HH:mm') : '23:59' });
+      }
+    });
+  });
+  return keluar_({ ok: true, calendars: daftar, events: acara });
+}

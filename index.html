@@ -69,7 +69,8 @@ const J = {
   wali:   { n: 'Wali Kelas', c: '#2C8A5A', lt: '#DDF5E4', fd: '#6FB08A', ch: '#A8E6B8' },
   arab:   { n: 'B. Arab',    c: '#C26A1E', lt: '#FFE6C7', fd: '#E3A257', ch: '#FFC98B' },
   pribadi:{ n: 'Pribadi',    c: '#6B737D', lt: '#F1EEE8', fd: '#A9ABAE', ch: '#E8E4DA' },
-  inbox:  { n: 'Inbox',      c: '#8C8379', lt: '#F4F1EA', fd: '#D4CBBC', ch: '#E8E4DA' }
+  inbox:  { n: 'Inbox',      c: '#8C8379', lt: '#F4F1EA', fd: '#D4CBBC', ch: '#E8E4DA' },
+  ext:    { n: 'Kalender',   c: '#4F7FA8', lt: '#E1ECF6', fd: '#9DB9D4', ch: '#B9D7F2' }
 };
 const JK = ['baak', 'prodi', 'wali', 'arab', 'pribadi'];
 const HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
@@ -175,6 +176,7 @@ function subscribe() {
     const m = s.data();
     if (m) {
       if (m.notes) D.notes = { ...D.notes, ...m.notes };
+      if (m.gcal) { const was = gcalOn(); D.gcal = m.gcal; if (!was && gcalOn()) setTimeout(() => { gcalPull(); gcalFlush(); }, 500); }
       if (Array.isArray(m.sessions)) D.sessions = m.sessions;
       if (typeof m.lat === 'number') { D.lat = m.lat; D.lng = m.lng; D.city = m.city || D.city; }
       save(); softRender();
@@ -189,7 +191,7 @@ function remoteSession(ts) { if (!remoteOk()) return; const { doc, setDoc, array
 
 /* penyimpanan: ubah lokal dulu (langsung terlihat), lalu kirim ke cloud */
 function putItem(name, x) { const i = D[name].findIndex((y) => y.id === x.id); if (i < 0) D[name].push(x); else D[name][i] = x; save(); remotePut(name, x); }
-function delItem(name, id) { D[name] = D[name].filter((y) => y.id !== id); save(); remoteDel(name, id); }
+function delItem(name, id) { const it = D[name].find((y) => y.id === id); if (it && it.gcalId) gcalDelete(it.gcalId); D[name] = D[name].filter((y) => y.id !== id); save(); remoteDel(name, id); }
 const AUTH_ERR = {
   'auth/invalid-credential': 'Email atau kata sandi salah.', 'auth/wrong-password': 'Email atau kata sandi salah.', 'auth/user-not-found': 'Akun belum terdaftar. Tekan "Daftar akun baru".',
   'auth/email-already-in-use': 'Email ini sudah terdaftar. Tekan "Masuk".', 'auth/weak-password': 'Kata sandi minimal 6 karakter.', 'auth/invalid-email': 'Format email tidak valid.',
@@ -223,8 +225,115 @@ function softRender(force) {
   if (force || (!typing && !(ui.modal && ui.modal.type === 'edit'))) { pendingRender = false; keepSettingsFields(render); } else pendingRender = true;
 }
 function keepSettingsFields(fn) {
-  const keep = {}; ['f-email', 'f-pw'].forEach((id) => { const el = stage.querySelector('#' + id); if (el) keep[id] = el.value; });
+  const keep = {}; ['f-email', 'f-pw', 'f-gurl', 'f-gkey'].forEach((id) => { const el = stage.querySelector('#' + id); if (el) keep[id] = el.value; });
   fn(); Object.entries(keep).forEach(([id, v]) => { const el = stage.querySelector('#' + id); if (el) el.value = v; });
+}
+
+/* ---------- Google Calendar lewat skrip Apps Script (lihat Kode.gs) ---------- */
+function gcalOn() { return !!(D.gcal && D.gcal.url && D.gcal.key); }
+try { const c = JSON.parse(localStorage.getItem('mejaDigital.ext')); if (c) { ui.ext = c.events || []; ui.cals = c.calendars || []; ui.extAt = c.at; } } catch (e) {}
+function gcalEvents() { if (!gcalOn()) return []; const hide = (D.gcal && D.gcal.hide) || []; return (ui.ext || []).filter((e) => !hide.includes(e.cal)); }
+const gcalMine = new Set();
+function gcalSlim(it) { return { id: it.id, title: it.title, date: it.date, time: it.time, end: it.end, due: it.due, note: it.note || '', gcalId: it.gcalId || '', jn: it.j && J[it.j] && it.j !== 'inbox' ? J[it.j].n : '' }; }
+function gcalMark(it, kind) {
+  if (!gcalOn()) return;
+  if (kind === 'task' && !it.due && !it.gcalId) return;
+  it.gcalPending = true; it.gcalAt = Date.now(); gcalMine.add(it.id);
+}
+function gcalOp(name, it) {
+  if (name === 'agenda') return { op: 'upsert', kind: 'agenda', item: gcalSlim(it) };
+  if (!it.done && it.due) return { op: 'upsert', kind: 'task', item: gcalSlim(it) };
+  if (it.gcalId) return { op: 'delete', kind: 'task', item: gcalSlim(it) };
+  return null;
+}
+async function gcalPost(body) {
+  const r = await fetch(D.gcal.url, { method: 'POST', body: JSON.stringify({ secret: D.gcal.key, ...body }) });
+  return r.json();
+}
+let gcalBusy = false;
+async function gcalFlush() {
+  if (!gcalOn() || gcalBusy) return;
+  const fresh = (x) => gcalMine.has(x.id) || !x.gcalAt || Date.now() - x.gcalAt > 120e3;
+  const pend = [].concat(D.agenda.filter((a) => a.gcalPending && fresh(a)).map((a) => ['agenda', a]), D.tasks.filter((t) => t.gcalPending && fresh(t)).map((t) => ['tasks', t]));
+  const trash = D.gcalTrash || [];
+  if (!pend.length && !trash.length) return;
+  gcalBusy = true;
+  try {
+    const ops = [], idx = {};
+    pend.forEach(([n, x]) => { const op = gcalOp(n, x); if (op) { ops.push(op); idx[x.id] = n; } else { x.gcalPending = false; putItem(n, x); } });
+    trash.forEach((g) => ops.push({ op: 'delete', item: { id: 'trash', gcalId: g } }));
+    if (ops.length) {
+      const res = await gcalPost({ ops });
+      if (!res.ok) throw new Error(res.error || 'gagal');
+      D.gcalTrash = []; save();
+      (res.results || []).forEach((r) => {
+        const n = idx[r.id]; if (!n) return;
+        const x = D[n].find((y) => y.id === r.id); if (!x) return;
+        if (r.ok) { x.gcalPending = false; x.gcalId = r.deleted ? '' : r.gcalId; gcalMine.delete(x.id); putItem(n, x); }
+      });
+      ui.gcalErr = '';
+    }
+  } catch (e) { ui.gcalErr = 'Belum terkirim ke Google Calendar (' + (e.message || 'koneksi') + '). Akan dicoba lagi otomatis.'; }
+  gcalBusy = false;
+}
+function gcalDelete(gid) {
+  if (!gcalOn() || !gid) return;
+  gcalPost({ ops: [{ op: 'delete', item: { id: 'del', gcalId: gid } }] }).then((r) => { if (!r.ok) throw 0; })
+    .catch(() => { D.gcalTrash = (D.gcalTrash || []).concat(gid); save(); });
+}
+async function gcalPull() {
+  if (!gcalOn()) return;
+  try {
+    const u = D.gcal.url + (D.gcal.url.includes('?') ? '&' : '?') + 'secret=' + encodeURIComponent(D.gcal.key) + '&days=14';
+    const j = await (await fetch(u)).json();
+    if (!j.ok) throw new Error(j.error || 'gagal');
+    ui.ext = j.events || []; ui.cals = j.calendars || []; ui.extAt = Date.now(); ui.gcalErr = '';
+    try { localStorage.setItem('mejaDigital.ext', JSON.stringify({ at: ui.extAt, events: ui.ext, calendars: ui.cals })); } catch (e) {}
+    softRender();
+  } catch (e) { ui.gcalErr = 'Tidak bisa membaca Google Calendar (' + (e.message || 'koneksi') + ').'; }
+}
+function gcalHtml() {
+  const err = ui.gcalErr ? `<div class="err">${esc(ui.gcalErr)}</div>` : '';
+  if (!gcalOn()) return `<div class="acct">Belum tersambung. Tempel alamat skrip dan kuncinya (lihat panduan).</div>
+    <div class="fld"><label for="f-gurl">Alamat skrip (Web app URL)</label><input id="f-gurl" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="fld"><label for="f-gkey">Kunci</label><input id="f-gkey" autocomplete="off"></div>${err}
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="b1" data-act="gcal-save">${ui.gcalBusyUi ? 'Menguji…' : 'Sambungkan'}</button></div>`;
+  const hide = (D.gcal && D.gcal.hide) || [];
+  const cals = (ui.cals || []).map((c) => `<label class="chkline" style="margin-bottom:6px"><input type="checkbox" data-act="gcal-cal" data-name="${esc(c.name)}" ${hide.includes(c.name) ? '' : 'checked'}><span style="width:10px;height:10px;border-radius:2px;background:${esc(c.color || '#4F7FA8')}"></span>${esc(c.name)}</label>`).join('');
+  const pend = D.agenda.filter((a) => a.gcalPending).length + D.tasks.filter((t) => t.gcalPending).length;
+  return `<div class="acct"><span style="color:#3BB273">●</span> Tersambung. Agenda &amp; tenggat dikirim ke kalender <b>Meja Digital</b> dengan pengingat.
+      ${ui.extAt ? `<div class="hint" style="margin:6px 0 0">Kalender lain terakhir dibaca ${new Date(ui.extAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.${pend ? ' ' + pend + ' perubahan menunggu dikirim.' : ''}</div>` : ''}</div>${err}
+    ${cals ? `<p class="hint" style="margin:8px 0 6px">Kalender yang ikut tampil di papan:</p>${cals}` : ''}
+    <div class="acts" style="justify-content:flex-start"><button class="b2" data-act="gcal-pull">Perbarui sekarang</button><button class="b2" data-act="gcal-all">Kirim ulang semua</button><button class="b3" data-act="gcal-off" style="margin-right:0">Putuskan</button></div>`;
+}
+async function gcalAction(act, el) {
+  const g = (id) => stage.querySelector('#' + id);
+  if (act === 'gcal-save') {
+    const url = (g('f-gurl').value || '').trim(), key = (g('f-gkey').value || '').trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url) || !key) { ui.gcalErr = 'Alamat harus diawali https://script.google.com/ dan kunci tidak boleh kosong.'; softRender(true); return; }
+    ui.gcalBusyUi = true; softRender(true);
+    try {
+      const r = await (await fetch(url, { method: 'POST', body: JSON.stringify({ secret: key, ping: true }) })).json();
+      if (!r.ok) throw new Error(r.error === 'kunci salah' ? 'Kunci tidak cocok dengan skrip.' : (r.error || 'gagal'));
+      D.gcal = { url, key, hide: [] }; save(); remoteMeta({ gcal: D.gcal }); ui.gcalErr = '';
+      markAllGcal(); toast('Google Calendar tersambung'); gcalPull(); gcalFlush();
+    } catch (e) { ui.gcalErr = 'Gagal menyambung: ' + (e.message === 'Failed to fetch' ? 'skrip tidak bisa dihubungi. Pastikan akses "Anyone" saat deploy.' : e.message); }
+    ui.gcalBusyUi = false; softRender(true);
+  } else if (act === 'gcal-pull') { await gcalPull(); toast('Kalender diperbarui'); softRender(true); }
+  else if (act === 'gcal-all') { markAllGcal(); toast('Mengirim semua agenda & tenggat…'); await gcalFlush(); softRender(true); }
+  else if (act === 'gcal-off') {
+    if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Yakin? Tekan lagi'; return; }
+    D.gcal = null; ui.ext = []; ui.cals = []; save(); remoteMeta({ gcal: null }); softRender(true);
+  } else if (act === 'gcal-cal') {
+    const n = el.dataset.name, hide = new Set((D.gcal && D.gcal.hide) || []);
+    if (el.checked) hide.delete(n); else hide.add(n);
+    D.gcal = { ...D.gcal, hide: [...hide] }; save(); remoteMeta({ gcal: D.gcal });
+  }
+}
+function markAllGcal() {
+  const today = ymd(new Date());
+  D.agenda.filter((a) => a.date >= today).forEach((a) => { gcalMark(a, 'agenda'); putItem('agenda', a); });
+  D.tasks.filter((t) => (!t.done && t.due && t.due >= today) || t.gcalId).forEach((t) => { gcalMark(t, 'task'); putItem('tasks', t); });
 }
 
 /* ---------- waktu sholat (metode Kemenag: Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat 2 menit) ---------- */
@@ -278,7 +387,8 @@ function taskMeta(t, today) {
 }
 function agendaFor(dateStr, nowMin, today) {
   const isToday = dateStr === today;
-  const list = D.agenda.filter((a) => a.date === dateStr).map((a) => ({ ...a, s: toMin(a.time), e: a.end ? toMin(a.end) : (a.time ? toMin(a.time) + 60 : null) }));
+  const ext = gcalEvents().filter((e) => e.date === dateStr).map((e, i) => ({ id: 'ext-' + dateStr + '-' + i, ext: true, title: e.title, cal: e.cal, j: 'ext', date: e.date, time: e.time, end: e.end }));
+  const list = D.agenda.filter((a) => a.date === dateStr).concat(ext).map((a) => ({ ...a, s: toMin(a.time), e: a.end ? toMin(a.end) : (a.time ? toMin(a.time) + 60 : null) }));
   list.sort((x, y) => (x.s ?? -1) - (y.s ?? -1));
   list.forEach((a) => {
     a.conflict = a.s != null && list.some((b) => b !== a && b.s != null && a.s < b.e && b.s < a.e);
@@ -340,7 +450,9 @@ function timerDone() {
 /* ---------- pieces ---------- */
 const chk = (t, extra = '') => `<input type="checkbox" class="ck" data-act="toggle" data-id="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Tandai selesai: ${esc(t.title)}" style="${extra}">`;
 const taskTitle = (t, style = '') => `<button class="lnk clip" data-act="edit-task" data-id="${esc(t.id)}" style="${style}${t.done ? ';text-decoration:line-through' : ''}">${esc(t.title)}</button>`;
-const agTitle = (a, style = '') => a.isDue
+const agTitle = (a, style = '') => a.ext
+  ? `<span class="clip" title="${esc(a.cal)}" style="${style}">${esc(a.title)}</span>`
+  : a.isDue
   ? `<button class="lnk clip" data-act="edit-task" data-id="${esc(a.id)}" style="${style}">${esc(a.title)}</button>`
   : `<button class="lnk clip" data-act="edit-agenda" data-id="${esc(a.id)}" style="${style}">${esc(a.title)}</button>`;
 const tmBtnLabel = () => (timerRunning() ? 'Jeda' : 'Mulai');
@@ -353,7 +465,7 @@ function dKelas(v) {
       <span style="width:116px;flex-shrink:0;font-size:20px">${esc(a.timeLabel)}${a.end && !a.isDue ? '' : ''}</span>
       <span style="width:12px;height:12px;border-radius:50%;flex-shrink:0;background:${J[a.j || 'inbox'].ch}"></span>
       ${agTitle(a, 'flex:1')}
-      <span style="font-size:17px;flex-shrink:0;color:${a.conflict ? '#FFB4A8' : a.isDue ? '#FFB4A8' : J[a.j || 'inbox'].ch}">${a.conflict ? 'bentrok!' : a.next ? 'berikutnya' : esc(J[a.j || 'inbox'].n.toLowerCase())}</span>
+      <span style="font-size:17px;flex-shrink:0;color:${a.conflict ? '#FFB4A8' : a.isDue ? '#FFB4A8' : J[a.j || 'inbox'].ch}">${a.conflict ? 'bentrok!' : a.next ? 'berikutnya' : esc((a.ext ? a.cal : J[a.j || 'inbox'].n).toLowerCase())}</span>
     </div>`).join('') || `<div style="font-size:24px;opacity:.7;margin-top:20px">Belum ada agenda hari ini.</div>`;
   const rot = [-1.5, 1, -1, 1.5, -0.5];
   const cards = v.active.slice(0, 5).map((t, i) => `
@@ -710,6 +822,8 @@ function modalHtml() {
       <h3>Tema</h3>
       <div class="themes">${THEME_ORDER.map((k) => `<button data-act="set-theme" data-t="${k}" class="${theme() === k ? 'on' : ''}"><i style="background:${{ kelas: 'linear-gradient(90deg,#2E4A3C 60%,#3D5C7C 60%)', kayu: 'linear-gradient(90deg,#B07E52 50%,#FBF7EE 50%)', kantor: 'linear-gradient(90deg,#fff 60%,#2E3A48 60%)' }[k]}"></i>${THEMES[k]}</button>`).join('')}</div>
       ${ui.forceTheme ? '<p class="hint" style="margin-top:8px">Tema sedang dikunci lewat alamat file (?tema=…).</p>' : ''}
+      <h3>Google Calendar</h3>
+      ${gcalHtml()}
       <h3>Lokasi jadwal sholat</h3>
       <div class="fld"><label for="f-city">Kota</label><select id="f-city">${cityOpts}</select></div>
       <div class="row2"><div class="fld"><label for="f-lat">Lintang</label><input id="f-lat" inputmode="decimal" value="${D.lat}"></div><div class="fld"><label for="f-lng">Bujur</label><input id="f-lng" inputmode="decimal" value="${D.lng}"></div></div>
@@ -885,7 +999,9 @@ function upcoming(now, nowMin, today) {
   }
   return out;
 }
-const upTitle = (u, style) => (u.isDue
+const upTitle = (u, style) => (u.ext
+  ? `<span class="clip" title="${esc(u.cal)}" style="${style}">${esc(u.title)}</span>`
+  : u.isDue
   ? `<button class="lnk clip" data-act="edit-task" data-id="${esc(u.id)}" style="${style}">${esc(u.title)}</button>`
   : `<button class="lnk clip" data-act="edit-agenda" data-id="${esc(u.id)}" style="${style}">${esc(u.title)}</button>`);
 const SAMPLE_AG = ['Mengajar Bahasa Arab VII-A', 'Rapat koordinasi BAAK', 'Verifikasi berkas yudisium', 'Konsultasi orang tua siswa', 'Sesi kerja: notulen prodi', 'Mengajar Bahasa Arab VII-B', 'Verifikasi yudisium sesi 3'];
@@ -929,6 +1045,7 @@ function saveForm(markDone) {
     if (m.src && !base.src) base.src = m.src;
     if (g('f-done') && !g('f-done').checked) { base.done = false; base.doneAt = null; }
     if (markDone) { base.done = true; base.doneAt = Date.now(); }
+    gcalMark(base, 'task');
     putItem('tasks', base);
     toast(markDone ? 'Tercatat dan selesai ✓' : m.item ? 'Tugas diperbarui' : 'Tugas masuk ' + J[j].n);
   } else {
@@ -936,17 +1053,18 @@ function saveForm(markDone) {
     if (time && end && end <= time) { toast('Jam selesai harus setelah jam mulai'); return; }
     const base = m.item ? D.agenda.find((a) => a.id === m.item.id) : { id: uid() };
     Object.assign(base, { title, j, date, time, end: time ? end : '' });
+    gcalMark(base, 'agenda');
     putItem('agenda', base);
     const clash = time && agendaFor(date, -1, '').find((a) => a.id === base.id && a.conflict);
     toast(clash ? 'Tersimpan — ada agenda yang bentrok' : m.item ? 'Agenda diperbarui' : 'Agenda tersimpan');
   }
-  save(); ui.modal = null; render();
+  save(); ui.modal = null; render(); gcalFlush();
 }
 stage.addEventListener('change', (e) => {
   const el = e.target;
   if (el.matches('input[data-act="toggle"]')) {
     const t = D.tasks.find((x) => x.id === el.dataset.id); if (!t) return;
-    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; putItem('tasks', t);
+    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); gcalFlush();
     toast(el.checked ? 'Selesai ✓ ' + t.title : 'Dibuka lagi: ' + t.title);
     setTimeout(render, 350);
   } else if (el.id === 'f-city' && el.value !== 'custom') {
@@ -963,8 +1081,10 @@ stage.addEventListener('click', (e) => {
   const act = el.dataset.act;
   if (act === 'toggle') return;
   if (act === 'close-bg') { if (e.target === el) { ui.modal = null; render(); } return; }
+  if (act === 'gcal-cal') { gcalAction(act, el); return; }
   e.preventDefault();
   if (act === 'auth') { authDo(el.dataset.k); return; }
+  if (act.startsWith('gcal-')) { gcalAction(act, el); return; }
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
@@ -1011,6 +1131,8 @@ const shared = [params.get('title'), params.get('text'), params.get('url')].filt
 if (shared) { ui.modal = { type: 'edit', kind: 'task', share: shared, src: 'WhatsApp · ' + ymd(new Date()) }; history.replaceState(null, '', location.pathname); }
 render();
 initCloud();
+setTimeout(() => { gcalPull(); gcalFlush(); }, 2500);
+setInterval(() => { gcalPull(); gcalFlush(); }, 10 * 60e3);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => tick(false), 1000);
 }
