@@ -866,7 +866,7 @@ function currentQuote() {
 function quoteInner(q, o) {
   if (!q.ar) {
     const L = q.id.length, fs = L > 90 ? o.id - 2 : L > 50 ? o.id + 1 : o.id + 4;
-    return `<span style="font-size:10px;font-weight:800;letter-spacing:2px;color:${o.tag};font-family:Nunito,sans-serif">KALIMAT BIJAK</span>
+    return `<span style="font-size:10px;font-weight:800;letter-spacing:2px;color:${o.tag};font-family:Nunito,sans-serif">TAZKIRAH</span>
     <span style="font-family:${o.idFont};font-size:${fs}px;font-weight:700;line-height:1.25">${esc(q.id)}</span>`;
   }
   const len = q.ar.length, ar = len > 32 ? o.ar - 5 : len > 22 ? o.ar - 2 : o.ar;
