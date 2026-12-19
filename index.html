@@ -843,6 +843,8 @@ function modalHtml() {
   if (m.type === 'review') return reviewHtml();
   if (m.type === 'split') return splitHtml();
   if (m.type === 'miss') return missHtml();
+  if (m.type === 'wait') return waitHtml();
+  if (m.type === 'reply') return replyHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
     return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
@@ -889,12 +891,16 @@ function modalHtml() {
       <div class="fld"><label for="f-dur">Perkiraan waktu pengerjaan</label><select id="f-dur">${[['', 'Otomatis (dari prioritas)'], [15, '15 menit'], [30, '30 menit'], [45, '45 menit'], [60, '1 jam'], [90, '1,5 jam'], [120, '2 jam'], [180, '3 jam']].map(([d, l]) => `<option value="${d}" ${String(it.dur || '') === String(d) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="fld"><label for="f-rep">Ulangi</label><select id="f-rep">${[['', 'Tidak'], ['day', 'Setiap hari'], ['week', 'Setiap pekan'], ['month', 'Setiap bulan']].map(([v, l]) => `<option value="${v}" ${(it.rep || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <label class="chkline"><input type="checkbox" id="f-wait" ${it.waiting ? 'checked' : ''}> Menunggu pihak lain</label>
+      <div id="f-waitbox" class="row2" style="display:${it.waiting ? 'grid' : 'none'}"><div class="fld"><label for="f-who">Menunggu siapa</label><input id="f-who" placeholder="Misal: Ustadz Hasan" value="${esc(it.waitWho || '')}"></div>
+      <div class="fld"><label for="f-wph">No. WA (opsional)</label><input id="f-wph" inputmode="tel" placeholder="08…" value="${esc(it.waitPhone || '')}"></div></div>
+      ${m.item && (it.waiting || (it.src && /whatsapp/i.test(it.src))) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 10px">${it.waiting ? `<button class="b2" style="min-height:34px;padding:6px 12px" data-act="wa-nudge" data-id="${esc(it.id)}">Ingatkan via WA</button>` : ''}${it.src && /whatsapp/i.test(it.src) ? `<button class="b2" style="min-height:34px;padding:6px 12px" data-act="reply-open" data-id="${esc(it.id)}">Balas ke pengirim</button>` : ''}</div>` : ''}
       ${it.done ? '<label class="chkline"><input type="checkbox" id="f-done" checked> Sudah selesai</label>' : ''}`
     : `
       <div class="row3"><div class="fld"><label for="f-date">Tanggal</label><input id="f-date" type="date" value="${esc(it.date || today)}"></div>
       <div class="fld"><label for="f-time">Mulai</label><input id="f-time" type="time" value="${esc(it.time || '')}"></div>
       <div class="fld"><label for="f-end">Selesai</label><input id="f-end" type="time" value="${esc(it.end || '')}"></div></div>
       <div class="fld"><label>Ulangi setiap pekan pada hari</label><div style="display:flex;gap:6px;flex-wrap:wrap">${DOW_ORDER.map((d) => `<label class="chkline" style="margin:0;border:1px solid #CDD2D8;border-radius:8px;padding:6px 10px"><input type="checkbox" id="f-rd-${d}" ${(it.days || []).includes(d) ? 'checked' : ''}> ${HARI[d].slice(0, 3)}</label>`).join('')}</div></div>
+      <div class="fld"><label for="f-until">Rutin berlaku sampai (opsional)</label><input id="f-until" type="date" value="${esc(it.until || '')}"></div>
       <p class="hint">${it.routineId ? 'Ini agenda rutin. Perubahan berlaku untuk semua pekan. Tanggal hanya dipakai untuk tombol "Lewati tanggal ini".' : 'Kosongkan jam mulai untuk agenda seharian. Centang hari bila agenda ini rutin (misalnya jadwal mengajar); agenda rutin langsung ikut dihitung sebagai jam sibuk di Rencana Hari Ini.'}</p>`}
     <div class="acts">
       ${m.item ? `<button class="b3" data-act="delete">${m.item.routineId ? 'Hapus rutin' : 'Hapus'}</button>` : ''}
@@ -926,9 +932,11 @@ function render() {
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const left = sampleLeft();
   const nMiss = D.sample ? 0 : missedSessions().length;
+  const rT = ui.replyFor && D.tasks.find((x) => x.id === ui.replyFor);
   const revDue = reviewReady() && D.reviewSeen !== ymd(weekStart(new Date())) && D.tasks.length && !D.sample;
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
     : (left.n && !D.keepSample) ? `<div class="banner" style="${bpos}">Ada ${left.n} data contoh tersisa<button data-act="clear-left">Hapus</button><button data-act="keep-left" style="background:transparent;color:#fff;text-decoration:underline">Biarkan</button></div>`
+    : rT ? `<div class="banner" style="${bpos}">Tugas dari WA selesai<button data-act="reply-open">Balas</button><button data-act="reply-dismiss" style="background:transparent;color:#fff;text-decoration:underline">Tidak</button></div>`
     : nMiss ? `<div class="banner" style="${bpos}">${nMiss} sesi terlewat<button data-act="miss">Atur ulang</button></div>`
     : revDue ? `<div class="banner" style="${bpos}">Evaluasi pekan ini sudah siap<button data-act="review">Lihat</button></div>`
     : (CL.ready && CL.authKnown && !CL.user) ? `<div class="banner" style="${bpos}">Belum masuk — data belum tersinkron<button data-act="settings">Masuk</button></div>` : '';
@@ -1094,7 +1102,7 @@ function splitAction(act, el) {
     if (!sel.length) { toast('Tidak ada tugas yang dipilih'); return; }
     const now = Date.now();
     sel.forEach((x, i) => {
-      const t = { id: uid(), created: now + i, done: false, title: x.title.trim(), j: x.j || 'inbox', p: m.p || 2, due: x.due || '', waiting: false, note: x.line + '\n\n— Pesan lengkap —\n' + m.share, dur: 0, src: m.src || 'WhatsApp' };
+      const t = { id: uid(), created: now + i, done: false, title: x.title.trim(), j: x.j || 'inbox', p: m.p || 2, due: x.due || '', waiting: false, note: x.line + '\n\n— Pesan lengkap —\n' + m.share, dur: 0, src: m.src || 'WhatsApp', from: ringkas(m.share).from || '' };
       gcalMark(t, 'task'); putItem('tasks', t);
     });
     save(); ui.modal = null; toast(sel.length + ' tugas tersimpan'); render(); gcalFlush();
@@ -1180,7 +1188,7 @@ function planToday(now) {
   const clash = agendaFor(today, nowMin, today).filter((a) => a.conflict && !a.past);
   if (clash.length) notes.push('Ada agenda bentrok: ' + clash.map((a) => a.title).slice(0, 2).join(' & ') + '.');
   const waiting = D.tasks.filter((t) => !t.done && t.waiting);
-  if (waiting.length) notes.push(waiting.length + ' tugas menunggu pihak lain — tidak dijadwalkan, cek tindak lanjutnya.');
+  if (waiting.length) notes.push({ t: waiting.length + ' tugas menunggu pihak lain — tidak dijadwalkan.', act: 'wait-list', lbl: 'Lihat' });
   if (totalFree && !notes.length) notes.push('Rencana aman. Sekitar ' + Math.round((totalFree - sesi.reduce((n, x) => n + x.e - x.s, 0)) / 60 * 10) / 10 + ' jam dibiarkan longgar untuk pekerjaan mendadak.');
   if (we <= ws) notes.unshift('Jam kerja hari ini sudah lewat. Rencana besok akan tersusun pagi hari.');
   return { blocks, unplaced, notes, totalFree, ws, we };
@@ -1209,7 +1217,7 @@ function planHtml() {
     <h2 id="mt" style="margin-bottom:4px">Rencana Hari Ini</h2>
     <div style="font-size:13px;font-weight:700;color:#6B737D;margin-bottom:12px">${esc(v.day)}, ${esc(v.dateLong)} · jam kerja ${esc((D.work && D.work.start) || '07:00')}–${esc((D.work && D.work.end) || '21:00')}</div>
     ${(() => { const nm = missedSessions().length; return nm ? `<div style="background:#FDE7E2;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">${nm} sesi terjadwal terlewat.<button class="b2" style="min-height:32px;padding:4px 10px" data-act="miss">Atur ulang</button></div>` : ''; })()}
-    ${P.notes.map((n) => `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px">${esc(n)}</div>`).join('')}
+    ${P.notes.map((n) => typeof n === 'string' ? `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px">${esc(n)}</div>` : `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">${esc(n.t)}<button class="b2" style="min-height:32px;padding:4px 10px" data-act="${n.act}">${n.lbl}</button></div>`).join('')}
     <div style="margin-top:8px">${rows}</div>
     ${un ? `<h3>Belum muat hari ini</h3><ul style="margin:0;padding-left:18px;font-size:14px">${un}</ul>` : ''}
     <p class="hint" style="margin-top:12px">Saran sesi hanya rekomendasi — tidak ada yang dipindah tanpa persetujuan Anda. "Jadwalkan" memasukkannya ke agenda${gcalOn() ? ' dan Google Calendar (dengan pengingat)' : ''}. Durasi tugas bisa diatur di masing-masing tugas.</p>
@@ -1239,11 +1247,70 @@ function planAction(act, el) {
 
 
 
+
+/* ---------- menunggu pihak lain: pengingat WA; balasan cepat WA ---------- */
+function waPhone(x) { let d = String(x || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); return d.length >= 9 ? d : ''; }
+function waOpen(text, phone) { window.open('https://wa.me/' + waPhone(phone) + '?text=' + encodeURIComponent(text), '_blank'); }
+function waitDays(t) { return Math.floor((Date.now() - (t.waitSince || t.created)) / 864e5); }
+function nudgeText(t) {
+  const who = (t.waitWho || '').trim();
+  return "Assalamu'alaikum" + (who ? ' ' + who : '') + '. Afwan, ana izin menanyakan perkembangan ' + t.title.replace(/\s+—\s+.*$/, '').replace(/^./, (c) => c.toLowerCase()) + '. Jazaakumullahu khairan.';
+}
+function replyText(t) {
+  const who = (t.from || '').trim();
+  return "Wa'alaikumussalam" + (who ? ' ' + who : '') + '. ' + t.title.replace(/\s+—\s+.*$/, '') + ' sudah ana selesaikan, silakan dicek. Barakallahu fiikum.';
+}
+function waitHtml() {
+  const L = D.tasks.filter((t) => !t.done && t.waiting).sort((a, b) => waitDays(b) - waitDays(a));
+  const b2 = (act, id, lbl, cls) => `<button class="${cls || 'b2'}" style="min-height:34px;padding:6px 12px" data-act="${act}" data-id="${esc(id)}">${lbl}</button>`;
+  const rows = L.map((t) => {
+    const n = waitDays(t), nd = t.nudgedAt ? Math.floor((Date.now() - t.nudgedAt) / 864e5) : null;
+    return `<div style="border:1px solid #E6E8EB;border-radius:10px;padding:10px 12px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${J[t.j || 'inbox'].c}">${esc(J[t.j || 'inbox'].n.toUpperCase())}${t.due ? ' · ' + esc(dueLabel(t.due, ymd(new Date()))) : ''}</div>
+      <div style="font-size:15px;font-weight:800">${esc(t.title)}</div>
+      <div style="font-size:13px;color:${n >= 3 ? '#B3392A' : '#6B737D'};font-weight:700;margin:2px 0 6px">Menunggu ${t.waitWho ? esc(t.waitWho) + ' · ' : ''}${n ? n + ' hari' : 'sejak hari ini'}${nd != null ? ' · diingatkan ' + (nd ? nd + ' hari lalu' : 'hari ini') : ''}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${b2('wa-nudge', t.id, 'Ingatkan via WA', 'b1')}${b2('wait-done', t.id, 'Sudah dijawab')}${b2('edit-task', t.id, 'Ubah')}</div></div>`;
+  }).join('');
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
+    <h2 id="mt" style="margin-bottom:4px">Menunggu pihak lain</h2>
+    <p class="hint" style="margin-top:0">"Ingatkan via WA" membuka WhatsApp dengan pesan yang sudah tersusun. Bila nomor belum diisi di tugas, pilih kontaknya di WhatsApp. Pesan bisa diubah sebelum dikirim.</p>
+    ${rows || '<p class="hint">Tidak ada tugas yang menunggu pihak lain.</p>'}
+    <div class="acts"><button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function replyHtml() {
+  const t = D.tasks.find((x) => x.id === ui.modal.id);
+  if (!t) return '';
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <h2 id="mt" style="margin-bottom:4px">Balas ke WhatsApp</h2>
+    <p class="hint" style="margin-top:0">Tugas: ${esc(t.title)}</p>
+    <div class="fld"><label for="f-reply">Pesan balasan</label><textarea id="f-reply" rows="5">${esc(replyText(t))}</textarea></div>
+    <div class="fld"><label for="f-rphone">No. WA penerima (opsional)</label><input id="f-rphone" inputmode="tel" placeholder="08… — kosongkan untuk memilih kontak" value="${esc(t.phone || '')}"></div>
+    <div class="acts"><button class="b2" data-act="close">Nanti saja</button><button class="b2" data-act="reply-copy">Salin</button><button class="b1" data-act="reply-send">Buka WhatsApp</button></div>
+  </div></div>`;
+}
+function waAction(act, el) {
+  const g = (id) => stage.querySelector('#' + id);
+  if (act === 'wait-list') { ui.modal = { type: 'wait' }; render(); return; }
+  if (act === 'reply-dismiss') { ui.replyFor = null; render(); return; }
+  if (act === 'reply-open') { ui.modal = { type: 'reply', id: el.dataset.id || ui.replyFor }; ui.replyFor = null; render(); return; }
+  if (act === 'reply-copy' || act === 'reply-send') {
+    const txt = g('f-reply').value, t = D.tasks.find((x) => x.id === ui.modal.id), ph = g('f-rphone').value.trim();
+    if (t && ph !== (t.phone || '')) { t.phone = ph; putItem('tasks', t); }
+    if (act === 'reply-copy') { (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Balasan disalin'), () => { g('f-reply').select(); toast('Tekan lama lalu Salin'); }); return; }
+    waOpen(txt, ph); if (t) { t.repliedAt = Date.now(); putItem('tasks', t); } ui.modal = null; render(); return;
+  }
+  const t = D.tasks.find((x) => x.id === el.dataset.id); if (!t) return;
+  if (act === 'wa-nudge') { waOpen(nudgeText(t), t.waitPhone); t.nudgedAt = Date.now(); putItem('tasks', t); render(); return; }
+  if (act === 'wait-done') { t.waiting = false; putItem('tasks', t); toast('Tidak lagi menunggu — tugas kembali ke daftar aktif'); if (!D.tasks.some((x) => !x.done && x.waiting)) ui.modal = null; render(); }
+}
+function maybeReply(t) { if (t.done && t.src && /whatsapp/i.test(t.src) && !t.repliedAt) { ui.replyFor = t.id; } }
+
 /* ---------- agenda rutin mingguan & tugas berulang ---------- */
 const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function routineFor(ds) {
   const dw = parseYmd(ds).getDay();
-  return (D.routine || []).filter((r) => r.days.includes(dw) && !(r.skip || []).includes(ds) && (!r.from || r.from <= ds))
+  return (D.routine || []).filter((r) => r.days.includes(dw) && !(r.skip || []).includes(ds) && (!r.from || r.from <= ds) && (!r.until || ds <= r.until))
     .map((r) => ({ id: 'rt-' + r.id + '-' + ds, routineId: r.id, routine: true, title: r.title, j: r.j || 'inbox', date: ds, time: r.time, end: r.end }));
 }
 function routineSave() { save(); remoteMeta({ routine: D.routine }); }
@@ -1376,7 +1443,7 @@ function reviewData(offset) {
   overdue.forEach((t) => add(t, 'Tenggat sudah lewat sejak ' + t.due.split('-').reverse().slice(0, 2).join('/') + '. Selesaikan lebih dulu atau undur tenggatnya.', ['push', t.p > 1 ? 'p1' : null]));
   const in3 = ymd(addDays(now, 3));
   active.filter((t) => t.p > 1 && t.due && t.due >= today && t.due <= in3).forEach((t) => add(t, 'Tenggat ' + dueLabel(t.due, today) + ' tapi masih ' + PRIO[t.p] + '. Naikkan ke P1?', ['p1']));
-  active.filter((t) => t.waiting && t.created < Date.now() - 3 * 864e5).forEach((t) => add(t, 'Sudah lebih dari 3 hari menunggu pihak lain. Tindak lanjuti atau ingatkan kembali.', []));
+  active.filter((t) => t.waiting && waitDays(t) >= 3).forEach((t) => add(t, 'Sudah ' + waitDays(t) + ' hari menunggu' + (t.waitWho ? ' ' + t.waitWho : ' pihak lain') + '. Ingatkan kembali?', ['nudge']));
   active.filter((t) => t.p === 3 && !t.due && t.created < Date.now() - 21 * 864e5).forEach((t) => add(t, 'Tugas P3 sudah 3 minggu tanpa kemajuan. Beri tenggat, delegasikan, atau hapus.', ['due7']));
   const notes = [];
   nextWeek.filter((x) => x.busyMin >= 300).forEach((x) => notes.push(HARI[x.d.getDay()] + ' ' + x.d.getDate() + ' padat (' + Math.round(x.busyMin / 60) + ' jam agenda). Selesaikan tugas bertenggat hari itu sehari sebelumnya.'));
@@ -1401,7 +1468,7 @@ function reviewHtml() {
       <div style="font-size:15px;font-weight:800">${esc(r.t.title)}</div>
       <div style="font-size:13px;color:#4A525C;margin:2px 0 6px">${esc(r.txt)}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        ${r.acts.includes('p1') ? sb('rev-p1', r.t.id, 'Jadikan P1') : ''}${r.acts.includes('push') ? sb('rev-push', r.t.id, 'Undur tenggat +3 hari') : ''}${r.acts.includes('due7') ? sb('rev-due7', r.t.id, 'Tenggat Jumat depan') : ''}${sb('edit-task', r.t.id, 'Buka tugas')}
+        ${r.acts.includes('p1') ? sb('rev-p1', r.t.id, 'Jadikan P1') : ''}${r.acts.includes('push') ? sb('rev-push', r.t.id, 'Undur tenggat +3 hari') : ''}${r.acts.includes('due7') ? sb('rev-due7', r.t.id, 'Tenggat Jumat depan') : ''}${r.acts.includes('nudge') ? sb('wa-nudge', r.t.id, 'Ingatkan via WA') : ''}${sb('edit-task', r.t.id, 'Buka tugas')}
       </div></div>`).join('');
   const nw = R.nextWeek.map((x) => `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #F0F1F3;font-size:13px">
       <span style="width:62px;flex-shrink:0;font-weight:800">${HARI[x.d.getDay()].slice(0, 3)} ${x.d.getDate()}</span>
@@ -1484,14 +1551,17 @@ function saveForm(markDone) {
   const j = g('f-j').value || 'inbox';
   if (m.kind === 'task') {
     const base = m.item ? D.tasks.find((t) => t.id === m.item.id) : { id: uid(), created: Date.now(), done: false };
-    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, note: g('f-note').value.trim(), dur: Number(g('f-dur').value) || 0, rep: g('f-rep').value });
+    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, waitWho: g('f-who').value.trim(), waitPhone: g('f-wph').value.trim(), note: g('f-note').value.trim(), dur: Number(g('f-dur').value) || 0, rep: g('f-rep').value });
     if (base.rep && !base.due) base.due = ymd(new Date());
     if (m.src && !base.src) base.src = m.src;
+    if (m.share && !base.from) base.from = ringkas(m.share).from || '';
+    if (base.waiting && !base.waitSince) base.waitSince = Date.now();
+    if (!base.waiting) delete base.waitSince;
     if (g('f-done') && !g('f-done').checked) { base.done = false; base.doneAt = null; }
     if (markDone) { base.done = true; base.doneAt = Date.now(); }
     gcalMark(base, 'task');
     putItem('tasks', base);
-    afterDone(base);
+    afterDone(base); maybeReply(base);
     toast(markDone ? 'Tercatat dan selesai ✓' : m.item ? 'Tugas diperbarui' : 'Tugas masuk ' + J[j].n);
   } else {
     const date = g('f-date').value || ymd(new Date()), time = g('f-time').value, end = g('f-end').value;
@@ -1502,7 +1572,7 @@ function saveForm(markDone) {
       D.routine = D.routine || [];
       let r = m.item && m.item.routineId && D.routine.find((x) => x.id === m.item.routineId);
       if (!r) { r = { id: uid(), skip: [] }; D.routine.push(r); if (m.item && m.item.id) delItem('agenda', m.item.id); }
-      Object.assign(r, { title, j, days, time, end: time ? end : '' });
+      Object.assign(r, { title, j, days, time, end: time ? end : '', until: g('f-until').value || '' });
       routineSave(); ui.modal = null; toast('Agenda rutin: ' + days.map((d) => HARI[d].slice(0, 3)).join(', ')); render(); return;
     }
     const base = m.item ? D.agenda.find((a) => a.id === m.item.id) : { id: uid() };
@@ -1516,10 +1586,11 @@ function saveForm(markDone) {
 }
 stage.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.id === 'f-wait') { const b = stage.querySelector('#f-waitbox'); if (b) b.style.display = el.checked ? 'grid' : 'none'; return; }
   if (el.dataset && (el.dataset.act === 'split-on' || el.dataset.act === 'split-jall')) { splitAction(el.dataset.act, el); return; }
   if (el.matches('input[data-act="toggle"]')) {
     const t = D.tasks.find((x) => x.id === el.dataset.id); if (!t) return;
-    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); afterDone(t); gcalFlush();
+    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); afterDone(t); if (t.done) maybeReply(t); else if (ui.replyFor === t.id) ui.replyFor = null; gcalFlush();
     toast(el.checked ? 'Selesai ✓ ' + t.title : 'Dibuka lagi: ' + t.title);
     setTimeout(render, 350);
   } else if (el.id === 'f-city' && el.value !== 'custom') {
@@ -1555,6 +1626,7 @@ stage.addEventListener('click', (e) => {
   if (act.startsWith('plan')) { planAction(act, el); return; }
   if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
   if (act === 'miss' || act.startsWith('miss-')) { missAction(act, el); return; }
+  if (['wait-list', 'wait-done', 'wa-nudge', 'reply-open', 'reply-dismiss', 'reply-copy', 'reply-send'].includes(act)) { waAction(act, el); return; }
   if (act.startsWith('split-') && act !== 'split-on' && act !== 'split-jall') { splitAction(act, el); return; }
   if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
