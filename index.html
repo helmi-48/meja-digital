@@ -839,6 +839,7 @@ function modalHtml() {
   if (m.type === 'plan') return planHtml();
   if (m.type === 'review') return reviewHtml();
   if (m.type === 'split') return splitHtml();
+  if (m.type === 'miss') return missHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
     return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
@@ -918,9 +919,11 @@ function render() {
     : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="plan">Rencana Hari Ini</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const left = sampleLeft();
+  const nMiss = D.sample ? 0 : missedSessions().length;
   const revDue = reviewReady() && D.reviewSeen !== ymd(weekStart(new Date())) && D.tasks.length && !D.sample;
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
     : (left.n && !D.keepSample) ? `<div class="banner" style="${bpos}">Ada ${left.n} data contoh tersisa<button data-act="clear-left">Hapus</button><button data-act="keep-left" style="background:transparent;color:#fff;text-decoration:underline">Biarkan</button></div>`
+    : nMiss ? `<div class="banner" style="${bpos}">${nMiss} sesi terlewat<button data-act="miss">Atur ulang</button></div>`
     : revDue ? `<div class="banner" style="${bpos}">Evaluasi pekan ini sudah siap<button data-act="review">Lihat</button></div>`
     : (CL.ready && CL.authKnown && !CL.user) ? `<div class="banner" style="${bpos}">Belum masuk — data belum tersinkron<button data-act="settings">Masuk</button></div>` : '';
   stage.innerHTML = scene + ctrl + banner + modalHtml() + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '');
@@ -1149,7 +1152,8 @@ function planToday(now) {
   const gaps = free.filter((g) => g.e - g.s >= 20);
   const totalFree = gaps.reduce((n, g) => n + g.e - g.s, 0);
   let cap = Math.floor(totalFree * 0.75);
-  const scheduledIds = new Set(D.agenda.filter((a) => a.date === today && a.sesiOf).map((a) => a.sesiOf));
+  const missedIds = new Set(missedSessions(now).map((a) => a.id));
+  const scheduledIds = new Set(D.agenda.filter((a) => a.date === today && a.sesiOf && !missedIds.has(a.id)).map((a) => a.sesiOf));
   const cands = D.tasks.filter((t) => !t.done && !t.waiting && t.skip !== today && !scheduledIds.has(t.id))
     .map((t) => ({ t, sc: taskScore(t, today) })).sort((a, b) => b.sc - a.sc || a.t.created - b.t.created);
   const sesi = [], unplaced = [];
@@ -1198,6 +1202,7 @@ function planHtml() {
   return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
     <h2 id="mt" style="margin-bottom:4px">Rencana Hari Ini</h2>
     <div style="font-size:13px;font-weight:700;color:#6B737D;margin-bottom:12px">${esc(v.day)}, ${esc(v.dateLong)} · jam kerja ${esc((D.work && D.work.start) || '07:00')}–${esc((D.work && D.work.end) || '21:00')}</div>
+    ${(() => { const nm = missedSessions().length; return nm ? `<div style="background:#FDE7E2;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">${nm} sesi terjadwal terlewat.<button class="b2" style="min-height:32px;padding:4px 10px" data-act="miss">Atur ulang</button></div>` : ''; })()}
     ${P.notes.map((n) => `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px">${esc(n)}</div>`).join('')}
     <div style="margin-top:8px">${rows}</div>
     ${un ? `<h3>Belum muat hari ini</h3><ul style="margin:0;padding-left:18px;font-size:14px">${un}</ul>` : ''}
@@ -1225,6 +1230,94 @@ function planAction(act, el) {
   }
 }
 
+
+
+/* ---------- sesi terlewat: tawarkan pindah ke waktu kosong berikutnya ---------- */
+function sesiEnd(a) { return a.end ? toMin(a.end) : toMin(a.time) + 60; }
+function missedSessions(now) {
+  now = now || new Date();
+  const today = ymd(now), nowMin = now.getHours() * 60 + now.getMinutes(), from = ymd(addDays(now, -14));
+  return D.agenda.filter((a) => {
+    if (!a.sesiOf || a.ok || !a.time || a.date < from || a.date > today) return false;
+    if (a.date === today && sesiEnd(a) > nowMin) return false;
+    const t = D.tasks.find((x) => x.id === a.sesiOf);
+    if (!t || t.done) return false;
+    const st = parseYmd(a.date).getTime() + toMin(a.time) * 6e4, en = parseYmd(a.date).getTime() + (sesiEnd(a) + 60) * 6e4;
+    return !D.sessions.some((x) => x >= st && x <= en);
+  }).sort((x, y) => (x.date + x.time < y.date + y.time ? -1 : 1));
+}
+function findSlot(dur, now, taken, skipId) {
+  now = now || new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const ws0 = toMin((D.work && D.work.start) || '07:00'), we = toMin((D.work && D.work.end) || '21:00');
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(now, i), ds = ymd(d);
+    const start = i === 0 ? Math.max(ws0, Math.ceil((nowMin + 10) / 5) * 5) : ws0;
+    if (start + dur > we) continue;
+    const busy = [];
+    D.agenda.filter((a) => a.date === ds && a.time && a.id !== skipId).forEach((a) => busy.push({ s: toMin(a.time), e: sesiEnd(a) }));
+    gcalEvents().filter((e) => e.date === ds && e.time).forEach((e) => busy.push({ s: toMin(e.time), e: e.end ? toMin(e.end) : toMin(e.time) + 60 }));
+    prayerTimes(d, D.lat, D.lng).forEach((p) => busy.push({ s: p.min - 5, e: p.min + 20 }));
+    taken.filter((x) => x.date === ds).forEach((x) => busy.push({ s: x.s, e: x.e + 5 }));
+    busy.sort((x, y) => x.s - y.s);
+    let cur = start;
+    for (const b of busy) {
+      if (b.e <= cur) continue;
+      if (b.s - cur >= dur) break;
+      cur = Math.max(cur, b.e);
+    }
+    if (cur + dur <= we) return { date: ds, s: cur, e: cur + dur };
+  }
+  return null;
+}
+function missPlan() {
+  const now = new Date(), taken = [];
+  return missedSessions(now).map((a) => {
+    const dur = Math.max(15, sesiEnd(a) - toMin(a.time));
+    const slot = findSlot(dur, now, taken, a.id);
+    if (slot) taken.push(slot);
+    return { a, t: D.tasks.find((x) => x.id === a.sesiOf), slot };
+  });
+}
+function slotLabel(sl, today) {
+  const d = parseYmd(sl.date), tm = ymd(addDays(parseYmd(today), 1));
+  const day = sl.date === today ? 'Hari ini' : sl.date === tm ? 'Besok' : HARI[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
+  return day + ' ' + (fmtMin(sl.s) + '–' + fmtMin(sl.e)).replace(/:/g, '.');
+}
+function missHtml() {
+  const L = missPlan(), today = ymd(new Date());
+  const b2 = (act, id, lbl, cls) => `<button class="${cls || 'b2'}" style="min-height:34px;padding:6px 12px" data-act="${act}" data-id="${esc(id)}">${lbl}</button>`;
+  const rows = L.map((x) => {
+    const d = parseYmd(x.a.date), when = (x.a.date === today ? 'Hari ini' : HARI[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)) + ' ' + x.a.time.replace(':', '.') + (x.a.end ? '–' + x.a.end.replace(':', '.') : '');
+    return `<div style="border:1px solid #E6E8EB;border-radius:10px;padding:10px 12px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${J[x.t.j || 'inbox'].c}">${esc(J[x.t.j || 'inbox'].n.toUpperCase())} · ${esc(PRIO[x.t.p] || '')}${x.t.due ? ' · ' + esc(dueLabel(x.t.due, today)) : ''}</div>
+      <div style="font-size:15px;font-weight:800">${esc(x.t.title)}</div>
+      <div style="font-size:13px;color:#6B737D;margin:2px 0 4px">Terlewat: ${esc(when)}</div>
+      ${x.slot ? `<div style="font-size:13px;font-weight:700;margin-bottom:6px">Waktu kosong berikutnya: <span style="color:#C0512E">${esc(slotLabel(x.slot, today))}</span></div>` : '<div style="font-size:13px;font-weight:700;color:#B3392A;margin-bottom:6px">Tidak ada waktu kosong 7 hari ke depan.</div>'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${x.slot ? b2('miss-move', x.a.id, 'Pindahkan ke situ', 'b1') : ''}${b2('miss-edit', x.a.id, 'Pilih waktu sendiri')}${b2('miss-ok', x.a.id, 'Sudah dikerjakan')}${b2('miss-drop', x.a.id, 'Hapus sesi')}
+      </div></div>`;
+  }).join('');
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
+    <h2 id="mt" style="margin-bottom:4px">Sesi terlewat</h2>
+    <p class="hint" style="margin-top:0">Sesi yang waktunya sudah lewat, tugasnya belum selesai, dan tidak ada sesi fokus yang tercatat di jam itu. Waktu pengganti dicari di jam kerja, di luar agenda dan waktu sholat.</p>
+    ${rows || '<p class="hint">Tidak ada sesi terlewat.</p>'}
+    <div class="acts">${L.filter((x) => x.slot).length > 1 ? '<button class="b2" data-act="miss-all">Pindahkan semua</button>' : ''}<button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function missAction(act, el) {
+  if (act === 'miss') { ui.modal = { type: 'miss' }; render(); return; }
+  const move = (x) => { const a = x.a; a.date = x.slot.date; a.time = fmtMin(x.slot.s); a.end = fmtMin(x.slot.e); delete a.ok; gcalMark(a, 'agenda'); putItem('agenda', a); };
+  if (act === 'miss-all') { const L = missPlan().filter((x) => x.slot); L.forEach(move); toast(L.length + ' sesi dipindahkan'); }
+  else {
+    const a = D.agenda.find((x) => x.id === el.dataset.id); if (!a) return;
+    if (act === 'miss-move') { const x = missPlan().find((y) => y.a.id === a.id); if (!x || !x.slot) return; move(x); toast('Dipindah ke ' + slotLabel(x.slot, ymd(new Date()))); }
+    if (act === 'miss-ok') { a.ok = true; putItem('agenda', a); toast('Ditandai sudah dikerjakan'); }
+    if (act === 'miss-drop') { delItem('agenda', a.id); toast('Sesi dihapus'); }
+    if (act === 'miss-edit') { ui.modal = { type: 'edit', kind: 'agenda', item: a }; render(); return; }
+  }
+  save(); if (!missedSessions().length) ui.modal = null; render(); gcalFlush();
+}
 
 /* ---------- Evaluasi Mingguan ---------- */
 function weekStart(d) { const x = addDays(d, -((d.getDay() + 6) % 7)); x.setHours(0, 0, 0, 0); return x; }
@@ -1417,6 +1510,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
   if (act.startsWith('plan')) { planAction(act, el); return; }
   if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
+  if (act === 'miss' || act.startsWith('miss-')) { missAction(act, el); return; }
   if (act.startsWith('split-') && act !== 'split-on' && act !== 'split-jall') { splitAction(act, el); return; }
   if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
