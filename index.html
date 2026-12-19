@@ -186,6 +186,7 @@ function subscribe() {
     const m = s.data();
     if (m) {
       if (m.notes) D.notes = { ...D.notes, ...m.notes };
+      if (m.work) D.work = m.work;
       if (m.gcal) { const was = gcalOn(); D.gcal = m.gcal; if (!was && gcalOn()) setTimeout(() => { gcalPull(); gcalFlush(); }, 500); }
       if (Array.isArray(m.sessions)) D.sessions = m.sessions;
       if (typeof m.lat === 'number') { D.lat = m.lat; D.lng = m.lng; D.city = m.city || D.city; }
@@ -432,7 +433,9 @@ function vm() {
     late: active.filter((t) => t.due && t.due < today).length
   };
   const byJ = {}; [...JK, 'inbox'].forEach((k) => { byJ[k] = active.filter((t) => (t.j || 'inbox') === k); });
-  const focusTask = targets.find((t) => !t.done) || active[0];
+  const planned = planToday(now).blocks.find((b) => b.kind === 'sesi' && b.e > nowMin);
+  const chosen = D.focusId && active.find((t) => t.id === D.focusId);
+  const focusTask = chosen || (planned && planned.task) || targets.find((t) => !t.done) || active[0];
   return { now, today, nowMin, prayers: pts, active, targets, week, byJ, focusTask,
     agenda: agendaFor(today, nowMin, today), upcoming: upcoming(now, nowMin, today), quote: currentQuote(), tomorrow: ymd(addDays(now, 1)),
     day: HARI[now.getDay()], dayAr: HARI_AR[now.getDay()], dateLong: now.getDate() + ' ' + BULAN[now.getMonth()] + ' ' + now.getFullYear(),
@@ -832,6 +835,7 @@ function accountHtml() {
 function modalHtml() {
   const m = ui.modal; if (!m) return '';
   const jOpts = (sel) => `<option value="">Inbox (tanpa kategori)</option>` + JK.map((k) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${J[k].n}</option>`).join('');
+  if (m.type === 'plan') return planHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
     return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
@@ -843,6 +847,9 @@ function modalHtml() {
       ${ui.forceTheme ? '<p class="hint" style="margin-top:8px">Tema sedang dikunci lewat alamat file (?tema=…).</p>' : ''}
       <h3>Google Calendar</h3>
       ${gcalHtml()}
+      <h3>Jam kerja untuk Rencana Hari Ini</h3>
+      <div class="row2"><div class="fld"><label for="f-ws">Mulai</label><input id="f-ws" type="time" value="${esc((D.work && D.work.start) || '07:00')}"></div><div class="fld"><label for="f-we">Selesai</label><input id="f-we" type="time" value="${esc((D.work && D.work.end) || '21:00')}"></div></div>
+      <div class="acts" style="justify-content:flex-start;margin-top:0;margin-bottom:6px"><button class="b2" data-act="save-work">Simpan jam kerja</button></div>
       <h3>Lokasi jadwal sholat</h3>
       <div class="fld"><label for="f-city">Kota</label><select id="f-city">${cityOpts}</select></div>
       <div class="row2"><div class="fld"><label for="f-lat">Lintang</label><input id="f-lat" inputmode="decimal" value="${D.lat}"></div><div class="fld"><label for="f-lng">Bujur</label><input id="f-lng" inputmode="decimal" value="${D.lng}"></div></div>
@@ -870,6 +877,7 @@ function modalHtml() {
       <div class="fld"><label for="f-due">Tenggat (opsional)</label><input id="f-due" type="date" value="${esc(it.due || '')}"></div></div>
       <div class="fld"><label for="f-note">Keterangan / isi pesan (opsional)</label><textarea id="f-note" rows="${m.share || it.note ? 4 : 2}">${esc(it.note || '')}</textarea></div>
       ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diringkas otomatis dari pesan; isi lengkapnya tetap ada di Keterangan. Ubah bila kurang pas.</p>` : ''}
+      <div class="fld"><label for="f-dur">Perkiraan waktu pengerjaan</label><select id="f-dur">${[['', 'Otomatis (dari prioritas)'], [15, '15 menit'], [30, '30 menit'], [45, '45 menit'], [60, '1 jam'], [90, '1,5 jam'], [120, '2 jam'], [180, '3 jam']].map(([d, l]) => `<option value="${d}" ${String(it.dur || '') === String(d) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <label class="chkline"><input type="checkbox" id="f-wait" ${it.waiting ? 'checked' : ''}> Menunggu pihak lain</label>
       ${it.done ? '<label class="chkline"><input type="checkbox" id="f-done" checked> Sudah selesai</label>' : ''}`
     : `
@@ -901,8 +909,8 @@ function render() {
   const v = vm(), t = theme(), ph = isPhone();
   const scene = ph ? { kelas: pKelas, kayu: pKayu, kantor: pKantor }[t](v) : { kelas: dKelas, kayu: dKayu, kantor: dKantor }[t](v);
   const ctrl = ph
-    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task">＋ Tambah</button><button data-act="paste">Tempel WA</button><button data-act="cycle">Tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
-    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
+    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task" aria-label="Tambah">＋</button><button data-act="paste">Tempel WA</button><button data-act="plan">Rencana</button><button data-act="cycle">Tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
+    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="plan">Rencana Hari Ini</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const left = sampleLeft();
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
@@ -1008,6 +1016,107 @@ function quoteInner(q, o) {
     <span style="font-family:${o.idFont};font-size:${o.id}px;font-weight:700;line-height:1.25">${esc(q.id)}</span>`;
 }
 
+
+/* ---------- Rencana Hari Ini ---------- */
+const DEF_DUR = { 1: 60, 2: 45, 3: 30 };
+function taskDur(t) { return t.dur || DEF_DUR[t.p] || 30; }
+function taskScore(t, today) {
+  const tm = ymd(addDays(parseYmd(today), 1));
+  let s = { 1: 40, 2: 20, 3: 5 }[t.p] || 5;
+  if (t.due) s += t.due < today ? 100 : t.due === today ? 80 : t.due === tm ? 50 : 0;
+  return s;
+}
+function planToday(now) {
+  now = now || new Date();
+  const today = ymd(now), nowMin = now.getHours() * 60 + now.getMinutes();
+  const ws0 = toMin((D.work && D.work.start) || '07:00'), we = toMin((D.work && D.work.end) || '21:00');
+  const ws = Math.max(ws0, Math.ceil(nowMin / 5) * 5);
+  const busy = [];
+  agendaFor(today, nowMin, today).forEach((a) => { if (!a.isDue && a.s != null) busy.push({ s: a.s, e: a.e, kind: a.sesiOf ? 'sesi-terjadwal' : 'agenda', label: a.title, a }); });
+  prayerTimes(now, D.lat, D.lng).forEach((p) => { if (p.n !== 'Subuh' || p.min > ws0) busy.push({ s: p.min - 5, e: p.min + 20, kind: 'sholat', label: 'Sholat ' + p.n + ' (' + fmtMin(p.min) + ')' }); });
+  busy.sort((x, y) => x.s - y.s);
+  const free = []; let cur = ws;
+  busy.forEach((b) => { if (b.e <= cur) return; if (b.s > cur) free.push({ s: cur, e: Math.min(b.s, we) }); cur = Math.max(cur, b.e); });
+  if (cur < we) free.push({ s: cur, e: we });
+  const gaps = free.filter((g) => g.e - g.s >= 20);
+  const totalFree = gaps.reduce((n, g) => n + g.e - g.s, 0);
+  let cap = Math.floor(totalFree * 0.75);
+  const scheduledIds = new Set(D.agenda.filter((a) => a.date === today && a.sesiOf).map((a) => a.sesiOf));
+  const cands = D.tasks.filter((t) => !t.done && !t.waiting && t.skip !== today && !scheduledIds.has(t.id))
+    .map((t) => ({ t, sc: taskScore(t, today) })).sort((a, b) => b.sc - a.sc || a.t.created - b.t.created);
+  const sesi = [], unplaced = [];
+  cands.forEach(({ t }) => {
+    const d = taskDur(t);
+    const g = d <= cap && gaps.find((x) => x.e - x.s >= d);
+    if (g) { sesi.push({ s: g.s, e: g.s + d, kind: 'sesi', label: t.title, task: t }); g.s += d + 5; cap -= d; }
+    else unplaced.push(t);
+  });
+  const blocks = busy.filter((b) => b.e > ws && b.s < we).concat(sesi).sort((a, b) => a.s - b.s);
+  const notes = [];
+  const late = D.tasks.filter((t) => !t.done && t.due && t.due < today);
+  if (late.length) notes.push(late.length + ' tugas melewati tenggat — sudah diletakkan paling awal.');
+  const dueLeft = unplaced.filter((t) => t.due && t.due <= today);
+  if (dueLeft.length) notes.push(dueLeft.length + ' tugas bertenggat hari ini belum muat. Pertimbangkan menggeser agenda atau meminta perpanjangan.');
+  const agMin = busy.filter((b) => b.kind === 'agenda').reduce((n, b) => n + Math.max(0, Math.min(b.e, we) - Math.max(b.s, ws0)), 0);
+  if (agMin > 360) notes.push('Hari ini padat: ' + Math.round(agMin / 60) + ' jam agenda. Fokuskan pada P1 saja.');
+  const clash = agendaFor(today, nowMin, today).filter((a) => a.conflict && !a.past);
+  if (clash.length) notes.push('Ada agenda bentrok: ' + clash.map((a) => a.title).slice(0, 2).join(' & ') + '.');
+  const waiting = D.tasks.filter((t) => !t.done && t.waiting);
+  if (waiting.length) notes.push(waiting.length + ' tugas menunggu pihak lain — tidak dijadwalkan, cek tindak lanjutnya.');
+  if (totalFree && !notes.length) notes.push('Rencana aman. Sekitar ' + Math.round((totalFree - sesi.reduce((n, x) => n + x.e - x.s, 0)) / 60 * 10) / 10 + ' jam dibiarkan longgar untuk pekerjaan mendadak.');
+  if (we <= ws) notes.unshift('Jam kerja hari ini sudah lewat. Rencana besok akan tersusun pagi hari.');
+  return { blocks, unplaced, notes, totalFree, ws, we };
+}
+function autoPlanDue() { const n = new Date(); return n.getHours() >= 5 && D.planShown !== ymd(n) && D.tasks.some((t) => !t.done); }
+function planHtml() {
+  const v = vm(), P = planToday(v.now);
+  const kindStyle = { agenda: ['#2F6DB5', 'Agenda'], 'sesi-terjadwal': ['#C0512E', 'Sesi'], sholat: ['#2C8A5A', 'Sholat'], sesi: ['#C0512E', 'Saran sesi'] };
+  const rows = P.blocks.map((b, i) => {
+    const [c, lbl] = kindStyle[b.kind] || ['#6B737D', ''];
+    const past = b.e <= v.nowMin;
+    const acts = b.kind === 'sesi' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <button class="b1" style="min-height:34px;padding:6px 12px" data-act="plan-focus" data-id="${esc(b.task.id)}">Fokus sekarang</button>
+        <button class="b2" style="min-height:34px;padding:6px 12px" data-act="plan-sched" data-id="${esc(b.task.id)}" data-s="${b.s}" data-e="${b.e}">Jadwalkan</button>
+        <button class="b2" style="min-height:34px;padding:6px 12px" data-act="plan-skip" data-id="${esc(b.task.id)}">Bukan hari ini</button></div>` : '';
+    const jj = b.task ? J[b.task.j || 'inbox'] : b.a ? J[b.a.j || 'inbox'] : null;
+    return `<div style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #ECEEF0;${past ? 'opacity:.45' : ''}">
+      <div style="width:92px;flex-shrink:0;font:700 13px 'Space Mono',monospace">${fmtMin(Math.max(b.s, 0))}–${fmtMin(b.e)}</div>
+      <div style="width:4px;border-radius:2px;background:${c};flex-shrink:0"></div>
+      <div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${c}">${lbl.toUpperCase()}${jj && b.kind !== 'sholat' ? ' · ' + esc((b.a && b.a.ext ? b.a.cal : jj.n)) : ''}${b.task ? ' · ' + esc(PRIO[b.task.p] || '') + (b.task.due ? ' · ' + esc(dueLabel(b.task.due, v.today)) : '') : ''}</div>
+      <div style="font-size:15px;font-weight:700">${esc(b.label)}</div>${acts}</div></div>`;
+  }).join('') || '<p class="hint">Tidak ada agenda maupun saran sesi untuk sisa hari ini.</p>';
+  const un = P.unplaced.map((t) => `<li style="margin:4px 0"><b>${esc(t.title)}</b> <span style="color:#6B737D;font-size:12px">· ${esc(J[t.j || 'inbox'].n)} · ${esc(PRIO[t.p] || '')} · ±${taskDur(t)} menit${t.due ? ' · ' + esc(dueLabel(t.due, v.today)) : ''}</span></li>`).join('');
+  const nSesi = P.blocks.filter((b) => b.kind === 'sesi').length;
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
+    <h2 id="mt" style="margin-bottom:4px">Rencana Hari Ini</h2>
+    <div style="font-size:13px;font-weight:700;color:#6B737D;margin-bottom:12px">${esc(v.day)}, ${esc(v.dateLong)} · jam kerja ${esc((D.work && D.work.start) || '07:00')}–${esc((D.work && D.work.end) || '21:00')}</div>
+    ${P.notes.map((n) => `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:6px">${esc(n)}</div>`).join('')}
+    <div style="margin-top:8px">${rows}</div>
+    ${un ? `<h3>Belum muat hari ini</h3><ul style="margin:0;padding-left:18px;font-size:14px">${un}</ul>` : ''}
+    <p class="hint" style="margin-top:12px">Saran sesi hanya rekomendasi — tidak ada yang dipindah tanpa persetujuan Anda. "Jadwalkan" memasukkannya ke agenda${gcalOn() ? ' dan Google Calendar (dengan pengingat)' : ''}. Durasi tugas bisa diatur di masing-masing tugas.</p>
+    <div class="acts">${nSesi ? '<button class="b2" data-act="plan-all">Jadwalkan semua saran</button>' : ''}<button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function planAction(act, el) {
+  const today = ymd(new Date());
+  const t = el.dataset.id && D.tasks.find((x) => x.id === el.dataset.id);
+  const schedule = (task, s, e) => {
+    const a = { id: uid(), date: today, time: fmtMin(s), end: fmtMin(e), title: 'Sesi: ' + task.title, j: task.j || 'inbox', sesiOf: task.id };
+    gcalMark(a, 'agenda'); putItem('agenda', a);
+  };
+  if (act === 'plan') { ui.modal = { type: 'plan' }; render(); return; }
+  if (act === 'plan-focus' && t) {
+    D.focusId = t.id; D.timer = { mode: 'fokus', remain: modeDur('fokus'), endAt: Date.now() + modeDur('fokus') * 1000 }; save();
+    ui.modal = null; toast('Fokus 25 menit: ' + t.title); render(); return;
+  }
+  if (act === 'plan-sched' && t) { schedule(t, Number(el.dataset.s), Number(el.dataset.e)); toast('Dijadwalkan ' + fmtMin(Number(el.dataset.s))); render(); gcalFlush(); return; }
+  if (act === 'plan-skip' && t) { t.skip = today; putItem('tasks', t); toast('Ditunda dari rencana hari ini'); render(); return; }
+  if (act === 'plan-all') {
+    planToday().blocks.filter((b) => b.kind === 'sesi').forEach((b) => schedule(b.task, b.s, b.e));
+    toast('Semua saran sesi dijadwalkan'); render(); gcalFlush();
+  }
+}
+
 /* ---------- agenda mendatang & sisa data contoh ---------- */
 function upcoming(now, nowMin, today) {
   const out = [];
@@ -1060,7 +1169,7 @@ function saveForm(markDone) {
   const j = g('f-j').value || 'inbox';
   if (m.kind === 'task') {
     const base = m.item ? D.tasks.find((t) => t.id === m.item.id) : { id: uid(), created: Date.now(), done: false };
-    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, note: g('f-note').value.trim() });
+    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, note: g('f-note').value.trim(), dur: Number(g('f-dur').value) || 0 });
     if (m.src && !base.src) base.src = m.src;
     if (g('f-done') && !g('f-done').checked) { base.done = false; base.doneAt = null; }
     if (markDone) { base.done = true; base.doneAt = Date.now(); }
@@ -1115,6 +1224,8 @@ stage.addEventListener('click', (e) => {
   if (act === 'copy-auto') { const ta = stage.querySelector('#f-aurl'); ta.select(); (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(() => toast('Alamat disalin'), () => { try { document.execCommand('copy'); toast('Alamat disalin'); } catch (er) { toast('Pilih teks lalu Ctrl+C'); } }); return; }
   if (act.startsWith('gcal-')) { gcalAction(act, el); return; }
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
+  if (act.startsWith('plan')) { planAction(act, el); return; }
+  if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
   else if (act === 'kind') { const keep = stage.querySelector('#f-title').value, kj = stage.querySelector('#f-j').value; ui.modal.kind = el.dataset.kind; ui.modal.j = kj; render(); stage.querySelector('#f-title').value = keep; }
@@ -1158,6 +1269,7 @@ addEventListener('storage', (e) => { if (e.key === KEY && !ui.modal) { try { D =
 stage.dataset.ph = String(isPhone());
 const shared = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n').trim();
 if (shared) { ui.modal = { type: 'edit', kind: 'task', share: shared, src: 'WhatsApp · ' + ymd(new Date()) }; history.replaceState(null, '', location.pathname); }
+if (!ui.modal && isPhone() && autoPlanDue()) { ui.modal = { type: 'plan' }; D.planShown = ymd(new Date()); save(); }
 render();
 initCloud();
 addEventListener('online', () => { if (CL.on && !CL.ready) initCloud(); });
