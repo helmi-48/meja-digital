@@ -36,6 +36,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .fld input,.fld select,.fld textarea{font:15px Nunito,sans-serif;padding:9px 10px;border:1.5px solid #CBD0D6;border-radius:8px;background:#fff;color:#24282E;width:100%}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.row3>.fld,.row2>.fld{min-width:0}.row3 input,.row2 input{width:100%;min-width:0;box-sizing:border-box}
+@media (max-aspect-ratio:4/5){.row3{grid-template-columns:1fr 1fr}.row3>.fld:first-child{grid-column:1/-1}}
 .seg{display:flex;gap:6px;margin-bottom:14px}
 .seg button{flex:1;padding:10px;border-radius:8px;border:1.5px solid #CBD0D6;background:#fff;font-weight:800;font-size:13px;color:#24282E}
 .seg button.on{background:#24282E;color:#fff;border-color:#24282E}
@@ -187,6 +189,7 @@ function subscribe() {
     if (m) {
       if (m.notes) D.notes = { ...D.notes, ...m.notes };
       if (m.work) D.work = m.work;
+      if (Array.isArray(m.routine)) D.routine = m.routine;
       if (m.gcal) { const was = gcalOn(); D.gcal = m.gcal; if (!was && gcalOn()) setTimeout(() => { gcalPull(); gcalFlush(); }, 500); }
       if (Array.isArray(m.sessions)) D.sessions = m.sessions;
       if (typeof m.lat === 'number') { D.lat = m.lat; D.lng = m.lng; D.city = m.city || D.city; }
@@ -404,7 +407,7 @@ function taskMeta(t, today) {
 function agendaFor(dateStr, nowMin, today) {
   const isToday = dateStr === today;
   const ext = gcalEvents().filter((e) => e.date === dateStr).map((e, i) => ({ id: 'ext-' + dateStr + '-' + i, ext: true, title: e.title, cal: e.cal, j: 'ext', date: e.date, time: e.time, end: e.end }));
-  const list = D.agenda.filter((a) => a.date === dateStr).concat(ext).map((a) => ({ ...a, s: toMin(a.time), e: a.end ? toMin(a.end) : (a.time ? toMin(a.time) + 60 : null) }));
+  const list = D.agenda.filter((a) => a.date === dateStr).concat(routineFor(dateStr), ext).map((a) => ({ ...a, s: toMin(a.time), e: a.end ? toMin(a.end) : (a.time ? toMin(a.time) + 60 : null) }));
   list.sort((x, y) => (x.s ?? -1) - (y.s ?? -1));
   list.forEach((a) => {
     a.conflict = a.s != null && list.some((b) => b !== a && b.s != null && a.s < b.e && b.s < a.e);
@@ -467,12 +470,12 @@ function timerDone() {
 
 /* ---------- pieces ---------- */
 const chk = (t, extra = '') => `<input type="checkbox" class="ck" data-act="toggle" data-id="${esc(t.id)}" ${t.done ? 'checked' : ''} aria-label="Tandai selesai: ${esc(t.title)}" style="${extra}">`;
-const taskTitle = (t, style = '') => `<button class="lnk clip" data-act="edit-task" data-id="${esc(t.id)}" style="${style}${t.done ? ';text-decoration:line-through' : ''}">${esc(t.title)}</button>`;
+const taskTitle = (t, style = '') => `<button class="lnk clip" data-act="edit-task" data-id="${esc(t.id)}" style="${style}${t.done ? ';text-decoration:line-through' : ''}"${t.rep ? ` title="${REP_LBL[t.rep]}"` : ''}>${esc(t.title)}${t.rep ? ' ↻' : ''}</button>`;
 const agTitle = (a, style = '') => a.ext
   ? `<span class="clip" title="${esc(a.cal)}" style="${style}">${esc(a.title)}</span>`
   : a.isDue
   ? `<button class="lnk clip" data-act="edit-task" data-id="${esc(a.id)}" style="${style}">${esc(a.title)}</button>`
-  : `<button class="lnk clip" data-act="edit-agenda" data-id="${esc(a.id)}" style="${style}">${esc(a.title)}</button>`;
+  : `<button class="lnk clip" data-act="edit-agenda" data-id="${esc(a.id)}" style="${style}">${esc(a.title)}${a.routine ? ' ↻' : ''}</button>`;
 const tmBtnLabel = () => (timerRunning() ? 'Jeda' : 'Mulai');
 const modeLabel = () => (D.timer.mode === 'fokus' ? 'FOKUS' : 'ISTIRAHAT');
 
@@ -884,15 +887,18 @@ function modalHtml() {
       <div class="fld"><label for="f-note">Keterangan / isi pesan (opsional)</label><textarea id="f-note" rows="${m.share || it.note ? 4 : 2}">${esc(it.note || '')}</textarea></div>
       ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diringkas otomatis dari pesan${m.share && tenggatAwal(m.share) ? ', tenggat dibaca dari isi pesan' : ''}; isi lengkapnya tetap ada di Keterangan. Ubah bila kurang pas.</p>` : ''}
       <div class="fld"><label for="f-dur">Perkiraan waktu pengerjaan</label><select id="f-dur">${[['', 'Otomatis (dari prioritas)'], [15, '15 menit'], [30, '30 menit'], [45, '45 menit'], [60, '1 jam'], [90, '1,5 jam'], [120, '2 jam'], [180, '3 jam']].map(([d, l]) => `<option value="${d}" ${String(it.dur || '') === String(d) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fld"><label for="f-rep">Ulangi</label><select id="f-rep">${[['', 'Tidak'], ['day', 'Setiap hari'], ['week', 'Setiap pekan'], ['month', 'Setiap bulan']].map(([v, l]) => `<option value="${v}" ${(it.rep || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <label class="chkline"><input type="checkbox" id="f-wait" ${it.waiting ? 'checked' : ''}> Menunggu pihak lain</label>
       ${it.done ? '<label class="chkline"><input type="checkbox" id="f-done" checked> Sudah selesai</label>' : ''}`
     : `
       <div class="row3"><div class="fld"><label for="f-date">Tanggal</label><input id="f-date" type="date" value="${esc(it.date || today)}"></div>
       <div class="fld"><label for="f-time">Mulai</label><input id="f-time" type="time" value="${esc(it.time || '')}"></div>
       <div class="fld"><label for="f-end">Selesai</label><input id="f-end" type="time" value="${esc(it.end || '')}"></div></div>
-      <p class="hint">Kosongkan jam mulai untuk agenda seharian (misalnya tenggat laporan).</p>`}
+      <div class="fld"><label>Ulangi setiap pekan pada hari</label><div style="display:flex;gap:6px;flex-wrap:wrap">${DOW_ORDER.map((d) => `<label class="chkline" style="margin:0;border:1px solid #CDD2D8;border-radius:8px;padding:6px 10px"><input type="checkbox" id="f-rd-${d}" ${(it.days || []).includes(d) ? 'checked' : ''}> ${HARI[d].slice(0, 3)}</label>`).join('')}</div></div>
+      <p class="hint">${it.routineId ? 'Ini agenda rutin. Perubahan berlaku untuk semua pekan. Tanggal hanya dipakai untuk tombol "Lewati tanggal ini".' : 'Kosongkan jam mulai untuk agenda seharian. Centang hari bila agenda ini rutin (misalnya jadwal mengajar); agenda rutin langsung ikut dihitung sebagai jam sibuk di Rencana Hari Ini.'}</p>`}
     <div class="acts">
-      ${m.item ? `<button class="b3" data-act="delete">Hapus</button>` : ''}
+      ${m.item ? `<button class="b3" data-act="delete">${m.item.routineId ? 'Hapus rutin' : 'Hapus'}</button>` : ''}
+      ${m.item && m.item.routineId ? '<button class="b2" data-act="rt-skip">Lewati tanggal ini</button>' : ''}
       <button class="b2" data-act="close">Batal</button>
       ${isTask && !m.item ? '<button class="b2" data-act="save" data-done="1">Catat &amp; selesaikan</button>' : ''}
       <button class="b1" data-act="save">Simpan</button>
@@ -1232,6 +1238,32 @@ function planAction(act, el) {
 
 
 
+
+/* ---------- agenda rutin mingguan & tugas berulang ---------- */
+const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
+function routineFor(ds) {
+  const dw = parseYmd(ds).getDay();
+  return (D.routine || []).filter((r) => r.days.includes(dw) && !(r.skip || []).includes(ds) && (!r.from || r.from <= ds))
+    .map((r) => ({ id: 'rt-' + r.id + '-' + ds, routineId: r.id, routine: true, title: r.title, j: r.j || 'inbox', date: ds, time: r.time, end: r.end }));
+}
+function routineSave() { save(); remoteMeta({ routine: D.routine }); }
+const REP_LBL = { day: 'Setiap hari', week: 'Setiap pekan', month: 'Setiap bulan' };
+function nextDue(due, rep) {
+  const step = (d) => rep === 'day' ? addDays(d, 1) : rep === 'week' ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + 1, Math.min(parseYmd(due).getDate(), new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate()));
+  const today = ymd(new Date());
+  let x = step(parseYmd(due));
+  for (let i = 0; i < 400 && ymd(x) <= today; i++) x = step(x);
+  return ymd(x);
+}
+function afterDone(t) {
+  if (!t.done || !t.rep || t.repNext) return;
+  const n = { id: uid(), created: Date.now(), done: false, title: t.title, j: t.j, p: t.p, dur: t.dur || 0, note: t.note || '', rep: t.rep, waiting: false, due: nextDue(t.due || ymd(new Date()), t.rep) };
+  if (t.src) n.src = t.src;
+  t.repNext = n.id;
+  gcalMark(n, 'task'); putItem('tasks', n); putItem('tasks', t);
+  setTimeout(() => toast('Berikutnya dibuat: ' + n.due.split('-').reverse().slice(0, 2).join('/')), 50);
+}
+
 /* ---------- sesi terlewat: tawarkan pindah ke waktu kosong berikutnya ---------- */
 function sesiEnd(a) { return a.end ? toMin(a.end) : toMin(a.time) + 60; }
 function missedSessions(now) {
@@ -1256,6 +1288,7 @@ function findSlot(dur, now, taken, skipId) {
     if (start + dur > we) continue;
     const busy = [];
     D.agenda.filter((a) => a.date === ds && a.time && a.id !== skipId).forEach((a) => busy.push({ s: toMin(a.time), e: sesiEnd(a) }));
+    routineFor(ds).filter((r) => r.time).forEach((r) => busy.push({ s: toMin(r.time), e: r.end ? toMin(r.end) : toMin(r.time) + 60 }));
     gcalEvents().filter((e) => e.date === ds && e.time).forEach((e) => busy.push({ s: toMin(e.time), e: e.end ? toMin(e.end) : toMin(e.time) + 60 }));
     prayerTimes(d, D.lat, D.lng).forEach((p) => busy.push({ s: p.min - 5, e: p.min + 20 }));
     taken.filter((x) => x.date === ds).forEach((x) => busy.push({ s: x.s, e: x.e + 5 }));
@@ -1334,8 +1367,8 @@ function reviewData(offset) {
   const byJ = [...JK, 'inbox'].map((k) => ({ k, done: done.filter((t) => (t.j || 'inbox') === k).length, open: active.filter((t) => (t.j || 'inbox') === k).length })).filter((r) => r.done || r.open);
   const nextWeek = [], nws = addDays(weekStart(now), 7);
   for (let i = 0; i < 7; i++) {
-    const d = addDays(nws, i), ds = ymd(d), items = agendaFor(ds, nowMin, today);
-    const busyMin = items.filter((a) => a.s != null && a.s >= 0 && !a.isDue).reduce((n, a) => n + (a.e - a.s), 0);
+    const d = addDays(nws, i), ds = ymd(d), all = agendaFor(ds, nowMin, today), items = all.filter((a) => !a.routine);
+    const busyMin = all.filter((a) => a.s != null && a.s >= 0 && !a.isDue).reduce((n, a) => n + (a.e - a.s), 0);
     nextWeek.push({ d, ds, items, busyMin });
   }
   const recs = [], seen = new Set();
@@ -1407,7 +1440,7 @@ function upcoming(now, nowMin, today) {
   for (let i = 1; i <= 7; i++) {
     const d = addDays(now, i), ds = ymd(d);
     const lbl = HARI[d.getDay()].slice(0, 3) + ' ' + d.getDate();
-    agendaFor(ds, nowMin, today).forEach((a) => out.push({ ...a, day: lbl + (a.isDue ? '' : a.time ? ' · ' + a.time.replace(':', '.') : '') }));
+    agendaFor(ds, nowMin, today).filter((a) => !a.routine).forEach((a) => out.push({ ...a, day: lbl + (a.isDue ? '' : a.time ? ' · ' + a.time.replace(':', '.') : '') }));
   }
   return out;
 }
@@ -1451,16 +1484,27 @@ function saveForm(markDone) {
   const j = g('f-j').value || 'inbox';
   if (m.kind === 'task') {
     const base = m.item ? D.tasks.find((t) => t.id === m.item.id) : { id: uid(), created: Date.now(), done: false };
-    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, note: g('f-note').value.trim(), dur: Number(g('f-dur').value) || 0 });
+    Object.assign(base, { title, j, p: Number(g('f-p').value), due: g('f-due').value, waiting: g('f-wait').checked, note: g('f-note').value.trim(), dur: Number(g('f-dur').value) || 0, rep: g('f-rep').value });
+    if (base.rep && !base.due) base.due = ymd(new Date());
     if (m.src && !base.src) base.src = m.src;
     if (g('f-done') && !g('f-done').checked) { base.done = false; base.doneAt = null; }
     if (markDone) { base.done = true; base.doneAt = Date.now(); }
     gcalMark(base, 'task');
     putItem('tasks', base);
+    afterDone(base);
     toast(markDone ? 'Tercatat dan selesai ✓' : m.item ? 'Tugas diperbarui' : 'Tugas masuk ' + J[j].n);
   } else {
     const date = g('f-date').value || ymd(new Date()), time = g('f-time').value, end = g('f-end').value;
     if (time && end && end <= time) { toast('Jam selesai harus setelah jam mulai'); return; }
+    const days = DOW_ORDER.filter((d) => g('f-rd-' + d) && g('f-rd-' + d).checked);
+    if (days.length || (m.item && m.item.routineId)) {
+      if (!days.length) { toast('Pilih minimal satu hari, atau tekan Hapus rutin'); return; }
+      D.routine = D.routine || [];
+      let r = m.item && m.item.routineId && D.routine.find((x) => x.id === m.item.routineId);
+      if (!r) { r = { id: uid(), skip: [] }; D.routine.push(r); if (m.item && m.item.id) delItem('agenda', m.item.id); }
+      Object.assign(r, { title, j, days, time, end: time ? end : '' });
+      routineSave(); ui.modal = null; toast('Agenda rutin: ' + days.map((d) => HARI[d].slice(0, 3)).join(', ')); render(); return;
+    }
     const base = m.item ? D.agenda.find((a) => a.id === m.item.id) : { id: uid() };
     Object.assign(base, { title, j, date, time, end: time ? end : '' });
     gcalMark(base, 'agenda');
@@ -1475,7 +1519,7 @@ stage.addEventListener('change', (e) => {
   if (el.dataset && (el.dataset.act === 'split-on' || el.dataset.act === 'split-jall')) { splitAction(el.dataset.act, el); return; }
   if (el.matches('input[data-act="toggle"]')) {
     const t = D.tasks.find((x) => x.id === el.dataset.id); if (!t) return;
-    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); gcalFlush();
+    t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); afterDone(t); gcalFlush();
     toast(el.checked ? 'Selesai ✓ ' + t.title : 'Dibuka lagi: ' + t.title);
     setTimeout(render, 350);
   } else if (el.id === 'f-city' && el.value !== 'custom') {
@@ -1517,8 +1561,11 @@ stage.addEventListener('click', (e) => {
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
   else if (act === 'kind') { const keep = stage.querySelector('#f-title').value, kj = stage.querySelector('#f-j').value; ui.modal.kind = el.dataset.kind; ui.modal.j = kj; render(); stage.querySelector('#f-title').value = keep; }
   else if (act === 'edit-task') { const t = D.tasks.find((x) => x.id === el.dataset.id); if (t) { ui.modal = { type: 'edit', kind: 'task', item: { ...t, j: t.j === 'inbox' ? '' : t.j } }; render(); } }
+  else if (act === 'edit-agenda' && el.dataset.id.startsWith('rt-')) { const id = el.dataset.id.slice(3, el.dataset.id.length - 11), r = (D.routine || []).find((x) => x.id === id); if (r) { ui.modal = { type: 'edit', kind: 'agenda', item: { ...r, j: r.j === 'inbox' ? '' : r.j, date: el.dataset.id.slice(-10), routineId: r.id } }; render(); } }
+  else if (act === 'rt-skip') { const r = (D.routine || []).find((x) => x.id === ui.modal.item.routineId); if (r) { r.skip = [...(r.skip || []).filter((d) => d >= ymd(addDays(new Date(), -30))), ui.modal.item.date]; routineSave(); } ui.modal = null; toast('Dilewati untuk tanggal itu saja'); render(); }
   else if (act === 'edit-agenda') { const a = D.agenda.find((x) => x.id === el.dataset.id); if (a) { ui.modal = { type: 'edit', kind: 'agenda', item: { ...a, j: a.j === 'inbox' ? '' : a.j } }; render(); } }
   else if (act === 'save') saveForm(el.dataset.done === '1');
+  else if (act === 'delete' && ui.modal.item && ui.modal.item.routineId) { D.routine = (D.routine || []).filter((x) => x.id !== ui.modal.item.routineId); routineSave(); ui.modal = null; toast('Agenda rutin dihapus'); render(); }
   else if (act === 'delete') { const m = ui.modal; delItem(m.kind === 'task' ? 'tasks' : 'agenda', m.item.id); ui.modal = null; toast('Dihapus'); render(); }
   else if (act === 'close') { ui.modal = null; render(); }
   else if (act === 'settings') { ui.modal = { type: 'settings' }; render(); }
