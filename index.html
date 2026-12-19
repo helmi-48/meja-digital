@@ -174,16 +174,17 @@ function subscribe() {
   CL.unsub.forEach((f) => f()); CL.unsub = [];
   if (!CL.user) return;
   const { collection, doc, onSnapshot } = CL.fb, uid = CL.user.uid;
-  const first = { tasks: true, agenda: true }, wasSample = D.sample;
+  const first = { tasks: true, agenda: true, students: true }, wasSample = D.sample;
+  D.students = D.students || [];
   const watch = (name) => onSnapshot(collection(CL.db, 'users', uid, name), (snap) => {
     const arr = snap.docs.map((d) => d.data());
     if (first[name]) {
       first[name] = false;
       if (!arr.length && !wasSample && D[name].length) { D[name].forEach((x) => remotePut(name, x)); return; }
     }
-    D[name] = arr; D.sample = false; save(); softRender();
+    D[name] = arr; if (name !== 'students') D.sample = false; save(); softRender();
   }, (er) => { CL.err = 'Sinkron gagal: ' + er.code; softRender(); });
-  CL.unsub.push(watch('tasks'), watch('agenda'));
+  CL.unsub.push(watch('tasks'), watch('agenda'), watch('students'));
   CL.unsub.push(onSnapshot(doc(CL.db, 'users', uid, 'meta', 'main'), (s) => {
     const m = s.data();
     if (m) {
@@ -204,7 +205,7 @@ function remoteMeta(obj) { if (!remoteOk()) return; const { doc, setDoc } = CL.f
 function remoteSession(ts) { if (!remoteOk()) return; const { doc, setDoc, arrayUnion } = CL.fb; setDoc(doc(CL.db, 'users', CL.user.uid, 'meta', 'main'), { sessions: arrayUnion(ts) }, { merge: true }).catch(() => {}); }
 
 /* penyimpanan: ubah lokal dulu (langsung terlihat), lalu kirim ke cloud */
-function putItem(name, x) { const i = D[name].findIndex((y) => y.id === x.id); if (i < 0) D[name].push(x); else D[name][i] = x; save(); remotePut(name, x); }
+function putItem(name, x) { D[name] = D[name] || []; const i = D[name].findIndex((y) => y.id === x.id); if (i < 0) D[name].push(x); else D[name][i] = x; save(); remotePut(name, x); }
 function delItem(name, id) { const it = D[name].find((y) => y.id === id); if (it && it.gcalId) gcalDelete(it.gcalId); D[name] = D[name].filter((y) => y.id !== id); save(); remoteDel(name, id); }
 const AUTH_ERR = {
   'auth/invalid-credential': 'Email atau kata sandi salah.', 'auth/wrong-password': 'Email atau kata sandi salah.', 'auth/user-not-found': 'Akun belum terdaftar. Tekan "Daftar akun baru".',
@@ -844,6 +845,8 @@ function modalHtml() {
   if (m.type === 'split') return splitHtml();
   if (m.type === 'miss') return missHtml();
   if (m.type === 'wait') return waitHtml();
+  if (m.type === 'santri') return santriHtml();
+  if (m.type === 'menu') return menuHtml();
   if (m.type === 'reply') return replyHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
@@ -927,8 +930,8 @@ function render() {
   const v = vm(), t = theme(), ph = isPhone();
   const scene = ph ? { kelas: pKelas, kayu: pKayu, kantor: pKantor }[t](v) : { kelas: dKelas, kayu: dKayu, kantor: dKantor }[t](v);
   const ctrl = ph
-    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task" aria-label="Tambah">＋</button><button data-act="paste">Tempel WA</button><button data-act="plan">Rencana</button><button data-act="cycle">Tema</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
-    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="plan">Rencana Hari Ini</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
+    ? `<div class="ctrl" style="left:16px;right:16px;top:${t === 'kelas' ? 852 : 846}px;justify-content:center"><button data-act="add" data-kind="task" aria-label="Tambah">＋</button><button data-act="paste">Tempel WA</button><button data-act="plan">Rencana</button><button data-act="menu">Menu</button><button class="sync" data-act="settings" aria-label="Pengaturan dan status sinkron: ${esc(syncState().t)}"><i style="background:${syncState().c}"></i>⚙</button></div>`
+    : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="plan">Rencana Hari Ini</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="menu">Menu</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const left = sampleLeft();
   const nMiss = D.sample ? 0 : missedSessions().length;
@@ -1306,6 +1309,103 @@ function waAction(act, el) {
 }
 function maybeReply(t) { if (t.done && t.src && /whatsapp/i.test(t.src) && !t.repliedAt) { ui.replyFor = t.id; } }
 
+
+/* ---------- catatan per santri (wali kelas) ---------- */
+const TAGS = { akademik: ['Akademik', '#2F6DB5'], adab: ['Adab', '#6A4FB3'], hafalan: ['Hafalan', '#2C8A5A'], kesehatan: ['Kesehatan', '#B3392A'], ortu: ['Orang tua', '#C0512E'], prestasi: ['Prestasi', '#B8860B'], lain: ['Lainnya', '#6B737D'] };
+function fmtDate(ts) { const d = new Date(ts); return d.getDate() + ' ' + BULAN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); }
+function santriList() { return (D.students || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'id')); }
+function santriHtml() {
+  const m = ui.modal, q = (m.q || '').toLowerCase();
+  if (m.sid) return santriDetail(m);
+  const L = santriList().filter((x) => !q || x.name.toLowerCase().includes(q) || (x.notes || []).some((n) => n.text.toLowerCase().includes(q)));
+  const rows = L.map((x) => {
+    const last = (x.notes || []).slice().sort((a, b) => b.at - a.at)[0];
+    return `<button data-act="santri-open" data-id="${esc(x.id)}" style="display:flex;width:100%;text-align:left;gap:10px;align-items:center;background:#fff;border:1px solid #E6E8EB;border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer;font:inherit">
+      <span style="flex:1;min-width:0"><span style="display:block;font-size:15px;font-weight:800">${esc(x.name)}</span>
+      <span style="display:block;font-size:12px;color:#6B737D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${last ? fmtDate(last.at) + ' · ' + esc(last.text) : 'Belum ada catatan'}</span></span>
+      <span style="font:700 13px 'Space Mono',monospace;color:#6B737D">${(x.notes || []).length}</span></button>`;
+  }).join('');
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
+    <h2 id="mt" style="margin-bottom:4px">Catatan Santri</h2>
+    <p class="hint" style="margin-top:0">Catatan perkembangan santri kelas perwalian. Hanya bisa dibuka dari akun Anda.</p>
+    <div class="fld"><label for="f-sq">Cari nama atau isi catatan</label><input id="f-sq" data-act="santri-q" value="${esc(m.q || '')}" placeholder="Ketik untuk mencari…"></div>
+    ${rows || `<p class="hint">${(D.students || []).length ? 'Tidak ada yang cocok.' : 'Belum ada santri. Tambahkan daftar nama di bawah.'}</p>`}
+    <details ${(D.students || []).length ? '' : 'open'} style="margin-top:10px"><summary style="font-weight:800;font-size:14px;cursor:pointer">Tambah santri</summary>
+      <div class="fld" style="margin-top:8px"><label for="f-snames">Nama santri — satu nama per baris (bisa tempel daftar dari WA atau Excel)</label><textarea id="f-snames" rows="4" placeholder="Ahmad Fauzan&#10;Muhammad Rizki&#10;…"></textarea></div>
+      <div class="acts" style="justify-content:flex-start"><button class="b1" data-act="santri-add">Tambahkan</button></div>
+    </details>
+    <div class="acts"><button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function santriDetail(m) {
+  const x = (D.students || []).find((y) => y.id === m.sid);
+  if (!x) { m.sid = null; return santriHtml(); }
+  const notes = (x.notes || []).slice().sort((a, b) => b.at - a.at).filter((n) => !m.tag || n.tag === m.tag);
+  const chip = (k, on) => `<button data-act="santri-tag" data-k="${k}" style="border:1px solid ${on ? TAGS[k] ? TAGS[k][1] : '#24282E' : '#CDD2D8'};background:${on ? (TAGS[k] ? TAGS[k][1] : '#24282E') : '#fff'};color:${on ? '#fff' : '#24282E'};border-radius:16px;padding:4px 10px;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer">${k ? TAGS[k][0] : 'Semua'}</button>`;
+  const list = notes.map((n) => `<div style="border-left:4px solid ${TAGS[n.tag] ? TAGS[n.tag][1] : '#999'};padding:6px 10px;margin-bottom:8px;background:#fff;border-radius:0 8px 8px 0">
+      <div style="font-size:11px;font-weight:800;letter-spacing:.5px;color:${TAGS[n.tag] ? TAGS[n.tag][1] : '#666'}">${esc((TAGS[n.tag] || TAGS.lain)[0].toUpperCase())} · ${fmtDate(n.at)}</div>
+      <div style="font-size:14px;white-space:pre-wrap">${esc(n.text)}</div>
+      <button class="lnk" data-act="santri-delnote" data-n="${esc(n.id)}" style="font-size:12px;color:#B3392A;margin-top:2px">Hapus catatan</button></div>`).join('');
+  const ph = waPhone(x.ortuPhone);
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:560px">
+    <button class="lnk" data-act="santri-back" style="font-size:13px;font-weight:800;margin-bottom:6px">‹ Semua santri</button>
+    <h2 id="mt" style="margin:0 0 2px">${esc(x.name)}</h2>
+    <div style="font-size:13px;color:#6B737D;font-weight:700;margin-bottom:10px">${(x.notes || []).length} catatan${x.ortu ? ' · Wali: ' + esc(x.ortu) : ''}</div>
+    <div class="fld"><label for="f-ntext">Catatan baru</label><textarea id="f-ntext" rows="3" placeholder="Misal: hafalan Juz 30 sampai An-Naba', perlu murajaah"></textarea></div>
+    <div class="row2"><div class="fld"><label for="f-ntag">Jenis</label><select id="f-ntag">${Object.entries(TAGS).map(([k, v]) => `<option value="${k}" ${m.lastTag === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+      <div class="fld"><label for="f-ndue">Tindak lanjut (opsional)</label><input id="f-ndue" type="date"></div></div>
+    <p class="hint" style="margin-top:-4px">Bila tanggal tindak lanjut diisi, dibuat juga tugas di Wali Kelas.</p>
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="b1" data-act="santri-note">Simpan catatan</button>${ph ? `<button class="b2" data-act="santri-wa">Hubungi wali via WA</button>` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 10px">${chip('', !m.tag)}${Object.keys(TAGS).map((k) => chip(k, m.tag === k)).join('')}</div>
+    ${list || '<p class="hint">Belum ada catatan.</p>'}
+    <details style="margin-top:12px"><summary style="font-weight:800;font-size:14px;cursor:pointer">Data santri</summary>
+      <div class="fld" style="margin-top:8px"><label for="f-sname">Nama</label><input id="f-sname" value="${esc(x.name)}"></div>
+      <div class="row2"><div class="fld"><label for="f-sortu">Nama wali/orang tua</label><input id="f-sortu" value="${esc(x.ortu || '')}"></div>
+      <div class="fld"><label for="f-sph">No. WA wali</label><input id="f-sph" inputmode="tel" value="${esc(x.ortuPhone || '')}" placeholder="08…"></div></div>
+      <div class="acts" style="justify-content:flex-start"><button class="b2" data-act="santri-save">Simpan data</button><button class="b3" data-act="santri-del" style="margin-right:0">Hapus santri</button></div>
+    </details>
+    <div class="acts"><button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function santriAction(act, el) {
+  const m = ui.modal, g = (id) => stage.querySelector('#' + id);
+  if (act === 'santri') { ui.modal = { type: 'santri' }; render(); return; }
+  if (act === 'santri-open') { m.sid = el.dataset.id; m.tag = ''; render(); return; }
+  if (act === 'santri-back') { m.sid = null; render(); return; }
+  if (act === 'santri-tag') { m.tag = el.dataset.k; render(); return; }
+  if (act === 'santri-add') {
+    const have = new Set((D.students || []).map((x) => x.name.toLowerCase()));
+    const names = g('f-snames').value.split(/\n|;/).map((x) => x.replace(/^\s*\d+[.)]?\s*/, '').replace(/\t.*$/, '').trim()).filter((x) => { const k = x.toLowerCase(); if (x.length < 2 || have.has(k)) return false; have.add(k); return true; });
+    if (!names.length) { toast('Tidak ada nama baru'); return; }
+    D.students = D.students || [];
+    names.forEach((n) => { putItem('students', { id: uid(), name: n, notes: [], created: Date.now() }); });
+    toast(names.length + ' santri ditambahkan'); render(); return;
+  }
+  const x = (D.students || []).find((y) => y.id === m.sid); if (!x) return;
+  if (act === 'santri-note') {
+    const text = g('f-ntext').value.trim(); if (!text) { toast('Catatan masih kosong'); return; }
+    const tag = g('f-ntag').value, due = g('f-ndue').value;
+    x.notes = (x.notes || []).concat({ id: uid(), at: Date.now(), tag, text });
+    putItem('students', x); m.lastTag = tag;
+    if (due) { const t = { id: uid(), created: Date.now(), done: false, title: 'Tindak lanjut ' + x.name + ': ' + text.split('\n')[0].slice(0, 60), j: 'wali', p: 2, due, waiting: false, note: text, dur: 0 }; gcalMark(t, 'task'); putItem('tasks', t); gcalFlush(); }
+    toast(due ? 'Catatan & tugas tindak lanjut tersimpan' : 'Catatan tersimpan'); render(); return;
+  }
+  if (act === 'santri-delnote') { x.notes = (x.notes || []).filter((n) => n.id !== el.dataset.n); putItem('students', x); render(); return; }
+  if (act === 'santri-save') { const n = g('f-sname').value.trim(); if (!n) { toast('Nama belum diisi'); return; } Object.assign(x, { name: n, ortu: g('f-sortu').value.trim(), ortuPhone: g('f-sph').value.trim() }); putItem('students', x); toast('Data santri disimpan'); render(); return; }
+  if (act === 'santri-del') { if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Yakin? Catatannya ikut terhapus'; return; } delItem('students', x.id); m.sid = null; toast('Santri dihapus'); render(); return; }
+  if (act === 'santri-wa') { waOpen("Assalamu'alaikum" + (x.ortu ? ' ' + x.ortu : '') + ', ana wali kelas ' + x.name + '. ', x.ortuPhone); }
+}
+/* ---------- menu ---------- */
+function menuHtml() {
+  const nW = D.tasks.filter((t) => !t.done && t.waiting).length, nM = D.sample ? 0 : missedSessions().length;
+  const it = (act, lbl, sub) => `<button data-act="${act}" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:#fff;border:1px solid #E6E8EB;border-radius:10px;padding:12px 14px;margin-bottom:6px;cursor:pointer;font-family:inherit;font-size:15px;font-weight:700;color:#24282E">${lbl}<span style="font-size:12px;color:#6B737D;font-weight:700">${sub || ''}</span></button>`;
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:420px">
+    <h2 id="mt">Menu</h2>
+    ${it('plan', 'Rencana Hari Ini')}${it('review', 'Evaluasi Mingguan')}${it('santri', 'Catatan Santri', (D.students || []).length ? (D.students || []).length + ' santri' : '')}${it('wait-list', 'Menunggu pihak lain', nW ? nW + ' tugas' : '')}${it('miss', 'Sesi terlewat', nM ? nM + ' sesi' : '')}${it('cycle-m', 'Ganti tema', ({ kelas: 'Ruang Kelas', kayu: 'Meja Kayu', kantor: 'Meja Kantor' })[theme()] || '')}${it('settings', 'Pengaturan')}
+    <div class="acts"><button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+
 /* ---------- agenda rutin mingguan & tugas berulang ---------- */
 const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function routineFor(ds) {
@@ -1599,6 +1699,7 @@ stage.addEventListener('change', (e) => {
 });
 let noteT;
 stage.addEventListener('input', (e) => {
+  if (e.target.id === 'f-sq') { ui.modal.q = e.target.value; const pos = e.target.selectionStart; render(); const f = stage.querySelector('#f-sq'); if (f) { f.focus(); f.setSelectionRange(pos, pos); } return; }
   const n = e.target.dataset && e.target.dataset.note;
   if (n) { D.notes[n] = e.target.value; clearTimeout(noteT); noteT = setTimeout(() => { save(); remoteMeta({ notes: D.notes }); }, 600); }
 });
@@ -1626,6 +1727,9 @@ stage.addEventListener('click', (e) => {
   if (act.startsWith('plan')) { planAction(act, el); return; }
   if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
   if (act === 'miss' || act.startsWith('miss-')) { missAction(act, el); return; }
+  if (act === 'santri' || (act.startsWith('santri-') && act !== 'santri-q')) { santriAction(act, el); return; }
+  if (act === 'menu') { ui.modal = { type: 'menu' }; render(); return; }
+  if (act === 'cycle-m') { const i = THEME_ORDER.indexOf(theme()); ui.forceTheme = null; D.theme = THEME_ORDER[(i + 1) % 3]; save(); render(); return; }
   if (['wait-list', 'wait-done', 'wa-nudge', 'reply-open', 'reply-dismiss', 'reply-copy', 'reply-send'].includes(act)) { waAction(act, el); return; }
   if (act.startsWith('split-') && act !== 'split-on' && act !== 'split-jall') { splitAction(act, el); return; }
   if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
