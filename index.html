@@ -385,6 +385,8 @@ function hijri(d) {
 
 /* ---------- view model ---------- */
 const PRIO = { 1: 'P1', 2: 'P2', 3: 'P3' };
+const jOpts = (sel) => `<option value="">Inbox (tanpa kategori)</option>` + JK.map((k) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${J[k].n}</option>`).join('');
+
 function dueLabel(due, today) {
   if (!due) return '';
   if (due === today) return 'hari ini';
@@ -834,9 +836,9 @@ function accountHtml() {
 }
 function modalHtml() {
   const m = ui.modal; if (!m) return '';
-  const jOpts = (sel) => `<option value="">Inbox (tanpa kategori)</option>` + JK.map((k) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${J[k].n}</option>`).join('');
   if (m.type === 'plan') return planHtml();
   if (m.type === 'review') return reviewHtml();
+  if (m.type === 'split') return splitHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
     return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
@@ -865,11 +867,13 @@ function modalHtml() {
       <div class="acts" style="margin-top:16px"><button class="b1" data-act="close">Tutup</button></div>
     </div></div>`;
   }
-  const isTask = m.kind === 'task', it = m.item || (m.share ? { title: ringkas(m.share).title, note: m.share } : {});
+  const isTask = m.kind === 'task', it = m.item || (m.share ? { title: (() => { const r = ringkas(m.share), b = tanpaTenggat(r.from ? r.title.slice(0, -(' — ' + r.from).length) : r.title); return r.from ? b + ' — ' + r.from : b; })(), note: m.share, due: tenggatAwal(m.share) } : {});
+  const P = !m.item && isTask && m.share && !m.noSplit ? pecahTugas(m.share) : null;
   const today = ymd(new Date());
   return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
     <h2 id="mt">${m.item ? (isTask ? 'Ubah tugas' : 'Ubah agenda') : 'Tambah baru'}</h2>
     ${m.item ? '' : `<div class="seg"><button data-act="kind" data-kind="task" class="${isTask ? 'on' : ''}">Tugas</button><button data-act="kind" data-kind="agenda" class="${!isTask ? 'on' : ''}">Agenda</button></div>`}
+    ${P ? `<div style="background:#FFF6DA;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px;font-weight:700;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">Pesan ini berisi ${P.items.length} butir tugas.<button class="b1" style="min-height:36px;padding:6px 14px" data-act="split-open">Pecah jadi ${P.items.length} tugas</button></div>` : ''}
     <div class="fld"><label for="f-title">${isTask ? 'Judul tugas' : 'Nama kegiatan'}</label><textarea id="f-title" rows="2" placeholder="${isTask ? 'Ketik atau tempel instruksi dari WhatsApp…' : 'Misal: Rapat koordinasi BAAK'}">${esc(it.title || '')}</textarea></div>
     ${isTask ? '<button class="b2" data-act="paste-in" style="margin:-4px 0 12px;min-height:36px;padding:6px 12px">Tempel pesan yang disalin</button>' : ''}
     <div class="fld"><label for="f-j">Tanggung jawab</label><select id="f-j">${jOpts(it.j ?? m.j ?? '')}</select></div>
@@ -877,7 +881,7 @@ function modalHtml() {
       <div class="row2"><div class="fld"><label for="f-p">Prioritas</label><select id="f-p">${[1, 2, 3].map((p) => `<option value="${p}" ${(it.p || 2) === p ? 'selected' : ''}>${['', 'P1 · Mendesak', 'P2 · Menengah', 'P3 · Jangka panjang'][p]}</option>`).join('')}</select></div>
       <div class="fld"><label for="f-due">Tenggat (opsional)</label><input id="f-due" type="date" value="${esc(it.due || '')}"></div></div>
       <div class="fld"><label for="f-note">Keterangan / isi pesan (opsional)</label><textarea id="f-note" rows="${m.share || it.note ? 4 : 2}">${esc(it.note || '')}</textarea></div>
-      ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diringkas otomatis dari pesan; isi lengkapnya tetap ada di Keterangan. Ubah bila kurang pas.</p>` : ''}
+      ${m.share || it.src ? `<p class="hint">Sumber: ${esc(it.src || m.src || 'WhatsApp')} — judul diringkas otomatis dari pesan${m.share && tenggatAwal(m.share) ? ', tenggat dibaca dari isi pesan' : ''}; isi lengkapnya tetap ada di Keterangan. Ubah bila kurang pas.</p>` : ''}
       <div class="fld"><label for="f-dur">Perkiraan waktu pengerjaan</label><select id="f-dur">${[['', 'Otomatis (dari prioritas)'], [15, '15 menit'], [30, '30 menit'], [45, '45 menit'], [60, '1 jam'], [90, '1,5 jam'], [120, '2 jam'], [180, '3 jam']].map(([d, l]) => `<option value="${d}" ${String(it.dur || '') === String(d) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <label class="chkline"><input type="checkbox" id="f-wait" ${it.waiting ? 'checked' : ''}> Menunggu pihak lain</label>
       ${it.done ? '<label class="chkline"><input type="checkbox" id="f-done" checked> Sudah selesai</label>' : ''}`
@@ -985,6 +989,107 @@ function ringkas(raw) {
   if (!t) t = (parts[0] || '').slice(0, 80);
   t = t.charAt(0).toUpperCase() + t.slice(1);
   return { title: from ? t + ' — ' + from : t, from };
+}
+
+
+/* ---------- pecah pesan berisi beberapa tugas + baca tenggat ---------- */
+const HARI_RX = { senin: 1, selasa: 2, rabu: 3, kamis: 4, jumat: 5, sabtu: 6 };
+const BLN_RX = { jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, jun: 5, jul: 6, agu: 7, agt: 7, ags: 7, sep: 8, okt: 9, nov: 10, des: 11 };
+function cariTenggat(raw, now) {
+  now = now || new Date();
+  const s = String(raw || '').toLowerCase(), t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+  let m;
+  if ((m = s.match(/\b(\d{1,2})\s*[\/-]\s*(\d{1,2})(?:\s*[\/-]\s*(\d{2,4}))?\b/))) {
+    const d = +m[1], mo = +m[2] - 1; let y = m[3] ? +m[3] : t0.getFullYear(); if (y < 100) y += 2000;
+    if (d >= 1 && d <= 31 && mo >= 0 && mo < 12) { let x = new Date(y, mo, d); if (!m[3] && x < addDays(t0, -60)) x = new Date(y + 1, mo, d); return ymd(x); }
+  }
+  if ((m = s.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|mei|jun|jul|agu|agt|ags|sep|okt|nov|des)[a-z]*\.?(?:\s+(\d{4}))?/))) {
+    let y = m[3] ? +m[3] : t0.getFullYear(), x = new Date(y, BLN_RX[m[2]], +m[1]);
+    if (!m[3] && x < addDays(t0, -60)) x = new Date(y + 1, BLN_RX[m[2]], +m[1]);
+    return ymd(x);
+  }
+  if ((m = s.match(/\b(?:tanggal|tgl\.?)\s*(\d{1,2})\b/))) {
+    const d = +m[1]; let x = new Date(t0.getFullYear(), t0.getMonth(), d);
+    if (x < t0) x = new Date(t0.getFullYear(), t0.getMonth() + 1, d);
+    return ymd(x);
+  }
+  if (/\bhari ini\b|\bsekarang\b|\bsegera\b/.test(s)) return ymd(t0);
+  if (/\blusa\b/.test(s)) return ymd(addDays(t0, 2));
+  if (/\bbesok\b|\bbsk\b/.test(s)) return ymd(addDays(t0, 1));
+  const ws = weekStart(t0);
+  if (/\bhari minggu\b|\bahad\b/.test(s)) return ymd(/(hari minggu|ahad) depan/.test(s) ? addDays(ws, 13) : addDays(t0, (7 - t0.getDay()) % 7));
+  if (/\b(pekan|minggu) depan\b/.test(s)) return ymd(addDays(ws, 11));
+  if (/\b(pekan|minggu) ini\b/.test(s)) { const f = addDays(ws, 4); return ymd(f < t0 ? t0 : f); }
+  if ((m = s.match(/\b(senin|selasa|rabu|kamis|jum'?at|sabtu)\b(\s+depan)?/))) {
+    const dw = HARI_RX[m[1].replace("'", '')];
+    return ymd(m[2] ? addDays(ws, 7 + (dw + 6) % 7) : addDays(t0, (dw - t0.getDay() + 7) % 7));
+  }
+  return '';
+}
+const TGL_TAIL = /[\s,(]*(?:(?:paling lambat|plg lambat|maksimal|maks\.?|sebelum|deadline|batas(?: waktu)?|dikumpulkan|kumpul)\s*:?\s*)?(?:hari ini(?: juga)?|besok|bsk|lusa|(?:hari\s+)?(?:senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|ahad)(?:\s+(?:depan|ini))?|(?:pekan|minggu) (?:ini|depan)|(?:tanggal|tgl\.?)\s*\d{1,2}(?:\s*[\/-]\s*\d{1,2}(?:\s*[\/-]\s*\d{2,4})?)?|\d{1,2}\s*[\/-]\s*\d{1,2}(?:\s*[\/-]\s*\d{2,4})?|\d{1,2}\s+(?:jan|feb|mar|apr|mei|jun|jul|agu|agt|ags|sep|okt|nov|des)[a-z]*\.?(?:\s+\d{4})?)\)?[.!]*\s*$/i;
+function tanpaTenggat(t) { const x = t.replace(TGL_TAIL, '').trim(); return x.length >= 6 ? x : t; }
+function tenggatAwal(text) { const d = String(text || '').split(/\n+/).map((l) => cariTenggat(l)).filter(Boolean).sort(); return d[0] || ''; }
+const ITEM_RX = /^\s*(?:\d{1,2}\s*[.)]|[a-hA-H]\s*[.)]|[-•*▪●◦–])\s+(.+)$/;
+function pecahTugas(raw) {
+  const text = String(raw || '').replace(/\r/g, '').trim();
+  let lines = text.split('\n');
+  if (lines.filter((l) => ITEM_RX.test(l)).length < 2) {
+    const one = text.replace(/\s+(?=\d{1,2}[.)]\s+\S)/g, '\n');
+    if (one.split('\n').filter((l) => ITEM_RX.test(l)).length >= 2) lines = one.split('\n');
+  }
+  const items = [], head = [], tail = [];
+  lines.forEach((l) => { const m = l.match(ITEM_RX); if (m && m[1].replace(/[^\p{L}\p{N}]/gu, '').length >= 3) items.push(m[1].trim()); else (items.length ? tail : head).push(l); });
+  if (items.length < 2) return null;
+  const ctx = head.concat(tail).join(' '), whole = ringkas(text), ctxDue = cariTenggat(ctx);
+  return {
+    from: whole.from,
+    items: items.slice(0, 15).map((x) => {
+      let t = tanpaTenggat(ringkas(x).title);
+      return { title: whole.from ? t + ' — ' + whole.from : t, due: cariTenggat(x) || ctxDue, line: x };
+    })
+  };
+}
+function splitHtml() {
+  const m = ui.modal, n = m.items.filter((x) => x.on).length;
+  const rows = m.items.map((x, i) => `<div style="border:1px solid #E6E8EB;border-radius:10px;padding:10px 12px;margin-bottom:8px;${x.on ? '' : 'opacity:.5'}">
+      <label class="chkline" style="margin:0 0 6px"><input type="checkbox" data-act="split-on" data-i="${i}" ${x.on ? 'checked' : ''}> Tugas ${i + 1}</label>
+      <textarea id="s-title-${i}" rows="2" aria-label="Judul tugas ${i + 1}" style="width:100%;font:inherit;font-size:15px;font-weight:700;padding:8px 10px;border-radius:8px;border:1px solid #CDD2D8;resize:vertical">${esc(x.title)}</textarea>
+      <div class="row2" style="margin-top:6px"><div class="fld" style="margin:0"><label for="s-j-${i}">Tanggung jawab</label><select id="s-j-${i}">${jOpts(x.j || '')}</select></div>
+      <div class="fld" style="margin:0"><label for="s-due-${i}">Tenggat</label><input id="s-due-${i}" type="date" value="${esc(x.due || '')}"></div></div>
+    </div>`).join('');
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <h2 id="mt">Pecah jadi ${m.items.length} tugas</h2>
+    <p class="hint" style="margin-top:0">Judul diringkas dari tiap butir pesan, tenggat dibaca dari kata seperti "besok", "Jumat", atau "tgl 23". Periksa sebelum menyimpan. Pesan lengkap disimpan di Keterangan tiap tugas.</p>
+    <div class="fld"><label for="s-jall">Tanggung jawab untuk semua</label><select id="s-jall" data-act="split-jall">${jOpts(m.j || '')}</select></div>
+    ${rows}
+    <div class="acts"><button class="b2" data-act="split-back">Jadikan satu tugas</button><button class="b1" data-act="split-save">Simpan ${n} tugas</button></div>
+  </div></div>`;
+}
+function splitSync() {
+  const m = ui.modal, g = (id) => stage.querySelector('#' + id);
+  m.items.forEach((x, i) => { if (g('s-title-' + i)) { x.title = g('s-title-' + i).value; x.j = g('s-j-' + i).value; x.due = g('s-due-' + i).value; } });
+}
+function splitAction(act, el) {
+  const m = ui.modal;
+  if (act === 'split-open') {
+    const g = (id) => stage.querySelector('#' + id), P = pecahTugas(m.share); if (!P) return;
+    const j = g('f-j') ? g('f-j').value : (m.j || ''), pr = g('f-p') ? Number(g('f-p').value) : 2;
+    ui.modal = { type: 'split', share: m.share, src: m.src, j, p: pr, items: P.items.map((x) => ({ ...x, j, on: true })) }; render(); return;
+  }
+  splitSync();
+  if (act === 'split-on') { m.items[+el.dataset.i].on = el.checked; render(); return; }
+  if (act === 'split-jall') { m.j = el.value; m.items.forEach((x) => { x.j = el.value; }); render(); return; }
+  if (act === 'split-back') { ui.modal = { type: 'edit', kind: 'task', share: m.share, src: m.src, j: m.j, noSplit: true }; render(); return; }
+  if (act === 'split-save') {
+    const sel = m.items.filter((x) => x.on && x.title.trim());
+    if (!sel.length) { toast('Tidak ada tugas yang dipilih'); return; }
+    const now = Date.now();
+    sel.forEach((x, i) => {
+      const t = { id: uid(), created: now + i, done: false, title: x.title.trim(), j: x.j || 'inbox', p: m.p || 2, due: x.due || '', waiting: false, note: x.line + '\n\n— Pesan lengkap —\n' + m.share, dur: 0, src: m.src || 'WhatsApp' };
+      gcalMark(t, 'task'); putItem('tasks', t);
+    });
+    save(); ui.modal = null; toast(sel.length + ' tugas tersimpan'); render(); gcalFlush();
+  }
 }
 
 /* ---------- kalimat bijak (mahfuzhat), berganti tiap 3 jam; ketuk untuk berikutnya ---------- */
@@ -1240,10 +1345,8 @@ async function pasteClip(inModal) {
     return;
   }
   if (inModal) {
-    const t = stage.querySelector('#f-title'), n = stage.querySelector('#f-note');
-    if (t) t.value = ringkas(txt).title;
-    if (n) n.value = txt;
-    ui.modal.src = src; return;
+    const j = stage.querySelector('#f-j');
+    ui.modal = { type: 'edit', kind: 'task', share: txt, src, j: j ? j.value : (ui.modal.j || '') }; render(); return;
   }
   ui.modal = { type: 'edit', kind: 'task', share: txt, src }; render();
 }
@@ -1276,6 +1379,7 @@ function saveForm(markDone) {
 }
 stage.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset && (el.dataset.act === 'split-on' || el.dataset.act === 'split-jall')) { splitAction(el.dataset.act, el); return; }
   if (el.matches('input[data-act="toggle"]')) {
     const t = D.tasks.find((x) => x.id === el.dataset.id); if (!t) return;
     t.done = el.checked; t.doneAt = el.checked ? Date.now() : null; gcalMark(t, 'task'); putItem('tasks', t); gcalFlush();
@@ -1296,6 +1400,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'toggle') return;
   if (act === 'close-bg') { if (e.target === el) { ui.modal = null; render(); } return; }
   if (act === 'gcal-cal') { gcalAction(act, el); return; }
+  if (act === 'split-on' || act === 'split-jall') return;
   e.preventDefault();
   if (act === 'auth') { authDo(el.dataset.k); return; }
   if (act === 'auto-url') {
@@ -1312,6 +1417,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
   if (act.startsWith('plan')) { planAction(act, el); return; }
   if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
+  if (act.startsWith('split-') && act !== 'split-on' && act !== 'split-jall') { splitAction(act, el); return; }
   if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
