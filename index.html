@@ -258,7 +258,14 @@ function gcalMark(it, kind) {
   if (kind === 'task' && !it.due && !it.gcalId) return;
   it.gcalPending = true; it.gcalAt = Date.now(); gcalMine.add(it.id);
 }
+function rtFirst(r) {
+  let d = parseYmd(r.from && r.from > ymd(new Date()) ? r.from : ymd(new Date()));
+  for (let i = 0; i < 14; i++) { const ds = ymd(d); if (r.days.includes(d.getDay()) && !(r.skip || []).includes(ds)) return ds; d = addDays(d, 1); }
+  return ymd(new Date());
+}
+function rtSlim(r) { return { id: r.id, title: r.title, jn: r.j && J[r.j] && r.j !== 'inbox' ? J[r.j].n : '', days: r.days, time: r.time || '', end: r.end || '', start: rtFirst(r), until: r.until || '', skip: (r.skip || []).filter((d) => d >= ymd(new Date())), gcalId: r.gcalId || '' }; }
 function gcalOp(name, it) {
+  if (name === 'routine') return { op: 'upsert', kind: 'routine', item: rtSlim(it) };
   if (name === 'agenda') return { op: 'upsert', kind: 'agenda', item: gcalSlim(it) };
   if (!it.done && it.due) return { op: 'upsert', kind: 'task', item: gcalSlim(it) };
   if (it.gcalId) return { op: 'delete', kind: 'task', item: gcalSlim(it) };
@@ -272,10 +279,11 @@ let gcalBusy = false;
 async function gcalFlush() {
   if (!gcalOn() || gcalBusy) return;
   const fresh = (x) => gcalMine.has(x.id) || !x.gcalAt || Date.now() - x.gcalAt > 120e3;
-  const pend = [].concat(D.agenda.filter((a) => a.gcalPending && fresh(a)).map((a) => ['agenda', a]), D.tasks.filter((t) => t.gcalPending && fresh(t)).map((t) => ['tasks', t]));
+  const pend = [].concat(D.agenda.filter((a) => a.gcalPending && fresh(a)).map((a) => ['agenda', a]), D.tasks.filter((t) => t.gcalPending && fresh(t)).map((t) => ['tasks', t]), (D.routine || []).filter((r) => r.gcalPending && fresh(r)).map((r) => ['routine', r]));
   const trash = D.gcalTrash || [];
   if (!pend.length && !trash.length) return;
   gcalBusy = true;
+  let rtErr = false;
   try {
     const ops = [], idx = {};
     pend.forEach(([n, x]) => { const op = gcalOp(n, x); if (op) { ops.push(op); idx[x.id] = n; } else { x.gcalPending = false; putItem(n, x); } });
@@ -286,10 +294,15 @@ async function gcalFlush() {
       D.gcalTrash = []; save();
       (res.results || []).forEach((r) => {
         const n = idx[r.id]; if (!n) return;
-        const x = D[n].find((y) => y.id === r.id); if (!x) return;
+        const x = (D[n] || []).find((y) => y.id === r.id); if (!x) return;
+        if (n === 'routine') {
+          if (r.ok) { x.gcalPending = false; x.gcalId = r.gcalId || ''; gcalMine.delete(x.id); routineSave(); }
+          else { rtErr = true; }
+          return;
+        }
         if (r.ok) { x.gcalPending = false; x.gcalId = r.deleted ? '' : r.gcalId; gcalMine.delete(x.id); putItem(n, x); }
       });
-      ui.gcalErr = '';
+      ui.gcalErr = rtErr ? 'Agenda rutin belum masuk Google Calendar: perbarui kode skrip kalender ke versi 2 (lihat panduan).' : '';
     }
   } catch (e) { ui.gcalErr = 'Belum terkirim ke Google Calendar (' + (e.message || 'koneksi') + '). Akan dicoba lagi otomatis.'; }
   gcalBusy = false;
@@ -352,6 +365,7 @@ function markAllGcal() {
   const today = ymd(new Date());
   D.agenda.filter((a) => a.date >= today).forEach((a) => { gcalMark(a, 'agenda'); putItem('agenda', a); });
   D.tasks.filter((t) => (!t.done && t.due && t.due >= today) || t.gcalId).forEach((t) => { gcalMark(t, 'task'); putItem('tasks', t); });
+  (D.routine || []).forEach((r) => gcalMark(r, 'routine')); if ((D.routine || []).length) routineSave();
 }
 
 /* ---------- waktu sholat (metode Kemenag: Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat 2 menit) ---------- */
@@ -1729,7 +1743,7 @@ function saveForm(markDone) {
       let r = m.item && m.item.routineId && D.routine.find((x) => x.id === m.item.routineId);
       if (!r) { r = { id: uid(), skip: [] }; D.routine.push(r); if (m.item && m.item.id) delItem('agenda', m.item.id); }
       Object.assign(r, { title, j, days, time, end: time ? end : '', until: g('f-until').value || '' });
-      routineSave(); ui.modal = null; toast('Agenda rutin: ' + days.map((d) => HARI[d].slice(0, 3)).join(', ')); render(); return;
+      gcalMark(r, 'routine'); routineSave(); gcalFlush(); ui.modal = null; toast('Agenda rutin: ' + days.map((d) => HARI[d].slice(0, 3)).join(', ')); render(); return;
     }
     const base = m.item ? D.agenda.find((a) => a.id === m.item.id) : { id: uid() };
     Object.assign(base, { title, j, date, time, end: time ? end : '' });
@@ -1803,10 +1817,10 @@ stage.addEventListener('click', (e) => {
   else if (act === 'kind') { const keep = stage.querySelector('#f-title').value, kj = stage.querySelector('#f-j').value; ui.modal.kind = el.dataset.kind; ui.modal.j = kj; render(); stage.querySelector('#f-title').value = keep; }
   else if (act === 'edit-task') { const t = D.tasks.find((x) => x.id === el.dataset.id); if (t) { ui.modal = { type: 'edit', kind: 'task', item: { ...t, j: t.j === 'inbox' ? '' : t.j } }; render(); } }
   else if (act === 'edit-agenda' && el.dataset.id.startsWith('rt-')) { const id = el.dataset.id.slice(3, el.dataset.id.length - 11), r = (D.routine || []).find((x) => x.id === id); if (r) { ui.modal = { type: 'edit', kind: 'agenda', item: { ...r, j: r.j === 'inbox' ? '' : r.j, date: el.dataset.id.slice(-10), routineId: r.id } }; render(); } }
-  else if (act === 'rt-skip') { const r = (D.routine || []).find((x) => x.id === ui.modal.item.routineId); if (r) { r.skip = [...(r.skip || []).filter((d) => d >= ymd(addDays(new Date(), -30))), ui.modal.item.date]; routineSave(); } ui.modal = null; toast('Dilewati untuk tanggal itu saja'); render(); }
+  else if (act === 'rt-skip') { const r = (D.routine || []).find((x) => x.id === ui.modal.item.routineId); if (r) { r.skip = [...(r.skip || []).filter((d) => d >= ymd(addDays(new Date(), -30))), ui.modal.item.date]; gcalMark(r, 'routine'); routineSave(); gcalFlush(); } ui.modal = null; toast('Dilewati untuk tanggal itu saja'); render(); }
   else if (act === 'edit-agenda') { const a = D.agenda.find((x) => x.id === el.dataset.id); if (a) { ui.modal = { type: 'edit', kind: 'agenda', item: { ...a, j: a.j === 'inbox' ? '' : a.j } }; render(); } }
   else if (act === 'save') saveForm(el.dataset.done === '1');
-  else if (act === 'delete' && ui.modal.item && ui.modal.item.routineId) { D.routine = (D.routine || []).filter((x) => x.id !== ui.modal.item.routineId); routineSave(); ui.modal = null; toast('Agenda rutin dihapus'); render(); }
+  else if (act === 'delete' && ui.modal.item && ui.modal.item.routineId) { const rr = (D.routine || []).find((x) => x.id === ui.modal.item.routineId); if (rr && rr.gcalId) gcalDelete(rr.gcalId); D.routine = (D.routine || []).filter((x) => x.id !== ui.modal.item.routineId); routineSave(); ui.modal = null; toast('Agenda rutin dihapus'); render(); }
   else if (act === 'delete') { const m = ui.modal; delItem(m.kind === 'task' ? 'tasks' : 'agenda', m.item.id); ui.modal = null; toast('Dihapus'); render(); }
   else if (act === 'close') { ui.modal = null; render(); }
   else if (act === 'settings') { ui.modal = { type: 'settings' }; render(); }

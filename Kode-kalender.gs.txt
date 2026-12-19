@@ -8,8 +8,10 @@
  *  - Mengirim acara dari kalender lain (misalnya kalender kampus/sekolah
  *    yang dibagikan ke akun ini) agar tampil di wallpaper.
  *
+ * Versi 2: mendukung agenda rutin mingguan (acara berulang).
  * Jangan bagikan KUNCI di bawah ke orang lain.
  */
+const VERSI = 2;
 const KUNCI = 'GANTI_DENGAN_KUNCI_ANDA';
 const NAMA_KALENDER = 'Meja Digital';
 const ZONA = 'Asia/Jakarta';
@@ -49,7 +51,7 @@ function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents);
     if (b.secret !== KUNCI) return keluar_({ ok: false, error: 'kunci salah' });
-    if (b.ping) return keluar_({ ok: true, pong: true, kalender: NAMA_KALENDER });
+    if (b.ping) return keluar_({ ok: true, pong: true, kalender: NAMA_KALENDER, versi: VERSI });
     const c = kalender_();
     const hasil = (b.ops || []).map(function (op) {
       try { return terapkan_(c, op); }
@@ -61,8 +63,42 @@ function doPost(e) {
   }
 }
 
+function hapusSeri_(c, gid) {
+  const sid = String(gid || '').replace(/^S:/, '');
+  if (!sid) return;
+  try { const s = c.getEventSeriesById(sid); if (s) s.deleteEventSeries(); } catch (e) {}
+}
+
+/** Agenda rutin mingguan: selalu dibuat ulang agar perubahan hari/jam/pengecualian ikut. */
+function rutin_(c, it) {
+  hapusSeri_(c, it.gcalId);
+  const HARI = [CalendarApp.Weekday.SUNDAY, CalendarApp.Weekday.MONDAY, CalendarApp.Weekday.TUESDAY, CalendarApp.Weekday.WEDNESDAY,
+    CalendarApp.Weekday.THURSDAY, CalendarApp.Weekday.FRIDAY, CalendarApp.Weekday.SATURDAY];
+  let rule = CalendarApp.newRecurrence().addWeeklyRule().onlyOnWeekdays((it.days || []).map(function (d) { return HARI[d]; }));
+  if (it.until) rule = rule.until(waktu_(it.until, '23:59'));
+  const rec = rule;
+  (it.skip || []).forEach(function (d) { rec.addDateExclusion(waktu_(d, it.time || '00:00')); });
+  const judul = '↻ ' + it.title + (it.jn ? ' · ' + it.jn : '');
+  const ket = 'Agenda rutin dari Meja Digital';
+  let s;
+  if (it.time) {
+    const mulai = waktu_(it.start, it.time);
+    const selesai = it.end ? waktu_(it.start, it.end) : new Date(mulai.getTime() + 3600e3);
+    s = c.createEventSeries(judul, mulai, selesai, rec, { description: ket });
+    s.removeAllReminders();
+    PENGINGAT_AGENDA.forEach(function (m) { s.addPopupReminder(m); });
+  } else {
+    s = c.createAllDayEventSeries(judul, waktu_(it.start, '00:00'), rec, { description: ket });
+  }
+  return { id: it.id, ok: true, gcalId: 'S:' + s.getId() };
+}
+
 function terapkan_(c, op) {
   const it = op.item || {};
+  if (op.kind === 'routine' || String(it.gcalId || '').indexOf('S:') === 0) {
+    if (op.op === 'delete') { hapusSeri_(c, it.gcalId); return { id: it.id, ok: true, deleted: true }; }
+    if (op.kind === 'routine') return rutin_(c, it);
+  }
   let ev = cariAcara_(c, it.gcalId);
   if (op.op === 'delete') {
     if (ev) ev.deleteEvent();
