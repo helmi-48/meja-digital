@@ -836,6 +836,7 @@ function modalHtml() {
   const m = ui.modal; if (!m) return '';
   const jOpts = (sel) => `<option value="">Inbox (tanpa kategori)</option>` + JK.map((k) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${J[k].n}</option>`).join('');
   if (m.type === 'plan') return planHtml();
+  if (m.type === 'review') return reviewHtml();
   if (m.type === 'settings') {
     const cityOpts = Object.entries(CITIES).map(([k, c]) => `<option value="${k}" ${D.city === k ? 'selected' : ''}>${c[0]}</option>`).join('') + `<option value="custom" ${D.city === 'custom' ? 'selected' : ''}>Koordinat sendiri…</option>`;
     return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt">
@@ -913,8 +914,10 @@ function render() {
     : `<div class="ctrl" style="right:12px;top:6px"><button class="sync" data-act="settings" title="${esc(syncState().d)}"><i style="background:${syncState().c}"></i>${syncState().t}</button><button data-act="add" data-kind="task" aria-label="Tambah tugas atau agenda">＋</button><button data-act="plan">Rencana Hari Ini</button><button data-act="paste" title="Buat tugas dari teks yang disalin">Tempel</button><button data-act="cycle" aria-label="Ganti tema">Tema</button><button data-act="settings" aria-label="Pengaturan">⚙</button></div>`;
   const bpos = ph ? 'left:16px;top:6px' : 'left:150px;top:8px';
   const left = sampleLeft();
+  const revDue = reviewReady() && D.reviewSeen !== ymd(weekStart(new Date())) && D.tasks.length && !D.sample;
   const banner = D.sample ? `<div class="banner" style="${bpos}">Masih berisi data contoh<button data-act="clear-sample">Hapus</button></div>`
     : (left.n && !D.keepSample) ? `<div class="banner" style="${bpos}">Ada ${left.n} data contoh tersisa<button data-act="clear-left">Hapus</button><button data-act="keep-left" style="background:transparent;color:#fff;text-decoration:underline">Biarkan</button></div>`
+    : revDue ? `<div class="banner" style="${bpos}">Evaluasi pekan ini sudah siap<button data-act="review">Lihat</button></div>`
     : (CL.ready && CL.authKnown && !CL.user) ? `<div class="banner" style="${bpos}">Belum masuk — data belum tersinkron<button data-act="settings">Masuk</button></div>` : '';
   stage.innerHTML = scene + ctrl + banner + modalHtml() + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '');
   layout(); tick(true);
@@ -1094,7 +1097,7 @@ function planHtml() {
     <div style="margin-top:8px">${rows}</div>
     ${un ? `<h3>Belum muat hari ini</h3><ul style="margin:0;padding-left:18px;font-size:14px">${un}</ul>` : ''}
     <p class="hint" style="margin-top:12px">Saran sesi hanya rekomendasi — tidak ada yang dipindah tanpa persetujuan Anda. "Jadwalkan" memasukkannya ke agenda${gcalOn() ? ' dan Google Calendar (dengan pengingat)' : ''}. Durasi tugas bisa diatur di masing-masing tugas.</p>
-    <div class="acts">${nSesi ? '<button class="b2" data-act="plan-all">Jadwalkan semua saran</button>' : ''}<button class="b1" data-act="close">Tutup</button></div>
+    <div class="acts"><button class="b2" data-act="review" style="margin-right:auto">Evaluasi Mingguan</button>${nSesi ? '<button class="b2" data-act="plan-all">Jadwalkan semua saran</button>' : ''}<button class="b1" data-act="close">Tutup</button></div>
   </div></div>`;
 }
 function planAction(act, el) {
@@ -1115,6 +1118,89 @@ function planAction(act, el) {
     planToday().blocks.filter((b) => b.kind === 'sesi').forEach((b) => schedule(b.task, b.s, b.e));
     toast('Semua saran sesi dijadwalkan'); render(); gcalFlush();
   }
+}
+
+
+/* ---------- Evaluasi Mingguan ---------- */
+function weekStart(d) { const x = addDays(d, -((d.getDay() + 6) % 7)); x.setHours(0, 0, 0, 0); return x; }
+function reviewReady(now) { now = now || new Date(); const dw = now.getDay(); return (dw === 6 && now.getHours() >= 12) || dw === 0; }
+function reviewData(offset) {
+  const now = new Date(), today = ymd(now), nowMin = now.getHours() * 60 + now.getMinutes();
+  const ws = addDays(weekStart(now), 7 * (offset || 0)), we = addDays(ws, 7);
+  const wsT = ws.getTime(), weT = we.getTime(), wsS = ymd(ws), weS = ymd(addDays(we, -1));
+  const done = D.tasks.filter((t) => t.done && t.doneAt >= wsT && t.doneAt < weT);
+  const lateDone = done.filter((t) => t.due && ymd(new Date(t.doneAt)) > t.due);
+  const active = D.tasks.filter((t) => !t.done);
+  const overdue = active.filter((t) => t.due && t.due < today);
+  const focus = D.sessions.filter((x) => x >= wsT && x < weT).length;
+  const byJ = [...JK, 'inbox'].map((k) => ({ k, done: done.filter((t) => (t.j || 'inbox') === k).length, open: active.filter((t) => (t.j || 'inbox') === k).length })).filter((r) => r.done || r.open);
+  const nextWeek = [], nws = addDays(weekStart(now), 7);
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(nws, i), ds = ymd(d), items = agendaFor(ds, nowMin, today);
+    const busyMin = items.filter((a) => a.s != null && a.s >= 0 && !a.isDue).reduce((n, a) => n + (a.e - a.s), 0);
+    nextWeek.push({ d, ds, items, busyMin });
+  }
+  const recs = [], seen = new Set();
+  const add = (t, txt, acts) => { if (seen.has(t.id)) return; seen.add(t.id); recs.push({ t, txt, acts }); };
+  overdue.forEach((t) => add(t, 'Tenggat sudah lewat sejak ' + t.due.split('-').reverse().slice(0, 2).join('/') + '. Selesaikan lebih dulu atau undur tenggatnya.', ['push', t.p > 1 ? 'p1' : null]));
+  const in3 = ymd(addDays(now, 3));
+  active.filter((t) => t.p > 1 && t.due && t.due >= today && t.due <= in3).forEach((t) => add(t, 'Tenggat ' + dueLabel(t.due, today) + ' tapi masih ' + PRIO[t.p] + '. Naikkan ke P1?', ['p1']));
+  active.filter((t) => t.waiting && t.created < Date.now() - 3 * 864e5).forEach((t) => add(t, 'Sudah lebih dari 3 hari menunggu pihak lain. Tindak lanjuti atau ingatkan kembali.', []));
+  active.filter((t) => t.p === 3 && !t.due && t.created < Date.now() - 21 * 864e5).forEach((t) => add(t, 'Tugas P3 sudah 3 minggu tanpa kemajuan. Beri tenggat, delegasikan, atau hapus.', ['due7']));
+  const notes = [];
+  nextWeek.filter((x) => x.busyMin >= 300).forEach((x) => notes.push(HARI[x.d.getDay()] + ' ' + x.d.getDate() + ' padat (' + Math.round(x.busyMin / 60) + ' jam agenda). Selesaikan tugas bertenggat hari itu sehari sebelumnya.'));
+  const tot = active.length, top = byJ.slice().sort((a, b) => b.open - a.open)[0];
+  if (tot >= 4 && top && top.open / tot > 0.5) notes.push('Lebih dari separuh tugas aktif ada di ' + J[top.k].n + '. Pertimbangkan meminta bantuan atau membagi tugas.');
+  if (offset === 0 && !notes.length && !recs.length) notes.push('Pekan ini berjalan rapi. Pertahankan ritmenya.');
+  return { ws, we: addDays(we, -1), done, lateDone, active, overdue, focus, byJ, nextWeek, recs: recs.slice(0, 8), notes, offset: offset || 0 };
+}
+function reviewHtml() {
+  const R = reviewData(ui.modal.offset || 0);
+  const rng = R.ws.getDate() + ' ' + BULAN[R.ws.getMonth()].slice(0, 3) + ' – ' + R.we.getDate() + ' ' + BULAN[R.we.getMonth()].slice(0, 3) + ' ' + R.we.getFullYear();
+  const stat = (n, l, c) => `<div style="flex:1;min-width:110px;background:#F4F5F7;border-radius:10px;padding:10px 12px"><div style="font:700 26px 'Space Mono',monospace;color:${c}">${n}</div><div style="font-size:12px;font-weight:800">${l}</div></div>`;
+  const maxJ = Math.max(1, ...R.byJ.map((r) => r.done + r.open));
+  const bars = R.byJ.map((r) => `<div style="display:flex;align-items:center;gap:10px;margin:6px 0;font-size:13px;font-weight:700">
+      <span style="width:78px;flex-shrink:0">${esc(J[r.k].n)}</span>
+      <div style="flex:1;display:flex;height:14px;border-radius:7px;overflow:hidden;background:#F0F1F3">
+        <div style="width:${r.done / maxJ * 100}%;background:${J[r.k].c}"></div><div style="width:${r.open / maxJ * 100}%;background:${J[r.k].fd};opacity:.55"></div></div>
+      <span style="width:96px;flex-shrink:0;font-size:12px;color:#5E666F">${r.done} beres · ${r.open} sisa</span></div>`).join('');
+  const sb = (act, id, lbl) => `<button class="b2" style="min-height:32px;padding:4px 10px" data-act="${act}" data-id="${esc(id)}">${lbl}</button>`;
+  const recs = R.recs.map((r) => `<div style="border:1px solid #E6E8EB;border-radius:10px;padding:10px 12px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;letter-spacing:1px;color:${J[r.t.j || 'inbox'].c}">${esc(J[r.t.j || 'inbox'].n.toUpperCase())} · ${esc(PRIO[r.t.p] || '')}</div>
+      <div style="font-size:15px;font-weight:800">${esc(r.t.title)}</div>
+      <div style="font-size:13px;color:#4A525C;margin:2px 0 6px">${esc(r.txt)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${r.acts.includes('p1') ? sb('rev-p1', r.t.id, 'Jadikan P1') : ''}${r.acts.includes('push') ? sb('rev-push', r.t.id, 'Undur tenggat +3 hari') : ''}${r.acts.includes('due7') ? sb('rev-due7', r.t.id, 'Tenggat Jumat depan') : ''}${sb('edit-task', r.t.id, 'Buka tugas')}
+      </div></div>`).join('');
+  const nw = R.nextWeek.map((x) => `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #F0F1F3;font-size:13px">
+      <span style="width:62px;flex-shrink:0;font-weight:800">${HARI[x.d.getDay()].slice(0, 3)} ${x.d.getDate()}</span>
+      <span style="flex:1;min-width:0">${x.items.length ? x.items.slice(0, 4).map((a) => `<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.time ? esc(a.time.replace(':', '.')) + ' ' : ''}${esc(a.title)}${a.ext ? ' <span style="color:#6B737D">· ' + esc(a.cal || 'Kalender') + '</span>' : ''}</span>`).join('') + (x.items.length > 4 ? `<span style="color:#6B737D">+${x.items.length - 4} lagi</span>` : '') : '<span style="color:#9AA3AD">—</span>'}</span>
+      ${x.busyMin >= 300 ? '<span style="font-size:11px;font-weight:800;color:#B3392A">padat</span>' : ''}</div>`).join('');
+  const lst = (arr) => arr.map((t) => `<li style="margin:3px 0">${esc(t.title)} <span style="color:#6B737D;font-size:12px">· ${esc(J[t.j || 'inbox'].n)}${t.due ? ' · tenggat ' + esc(t.due.split('-').reverse().slice(0, 2).join('/')) : ''}</span></li>`).join('');
+  const nav = (o, l, a) => `<button class="b2" style="min-height:32px;padding:4px 12px" data-act="rev-week" data-o="${o}" aria-label="${a}">${l}</button>`;
+  return `<div id="modal" data-act="close-bg"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="mt" style="width:600px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 id="mt" style="margin:0">Evaluasi Mingguan</h2>
+      <div style="display:flex;gap:6px">${nav(R.offset - 1, '‹', 'Pekan sebelumnya')}${R.offset < 0 ? nav(R.offset + 1, '›', 'Pekan berikutnya') : ''}</div></div>
+    <div style="font-size:13px;font-weight:700;color:#6B737D;margin:4px 0 12px">${esc(rng)}${R.offset === 0 ? ' · pekan ini' : ''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${stat(R.done.length, 'tugas selesai', '#2C8A5A')}${stat(R.focus, 'sesi fokus (≈' + (Math.round(R.focus * 25 / 6) / 10).toString().replace('.', ',') + ' jam)', '#C0512E')}${R.offset === 0 ? stat(R.active.length, 'belum selesai', '#24282E') + stat(R.overdue.length, 'melewati tenggat', '#B3392A') : ''}</div>
+    ${R.lateDone.length ? `<p class="hint" style="margin:8px 0 0">${R.lateDone.length} tugas selesai setelah tenggatnya.</p>` : ''}
+    ${bars ? `<h3>Per tanggung jawab</h3>${bars}` : ''}
+    ${R.notes.map((n) => `<div style="background:#FFF6DA;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin:6px 0">${esc(n)}</div>`).join('')}
+    ${R.offset === 0 && recs ? `<h3>Rekomendasi prioritas</h3>${recs}` : ''}
+    ${R.offset === 0 ? `<h3>Agenda pekan depan</h3>${nw}` : ''}
+    ${R.done.length ? `<details style="margin-top:12px"><summary style="font-weight:800;font-size:14px;cursor:pointer">Daftar tugas selesai (${R.done.length})</summary><ul style="padding-left:18px;font-size:13px">${lst(R.done)}</ul></details>` : ''}
+    <div class="acts" style="margin-top:14px"><button class="b1" data-act="close">Tutup</button></div>
+  </div></div>`;
+}
+function reviewAction(act, el) {
+  if (act === 'review') { ui.modal = { type: 'review', offset: 0 }; D.reviewSeen = ymd(weekStart(new Date())); save(); render(); return; }
+  if (act === 'rev-week') { ui.modal.offset = Math.min(0, Number(el.dataset.o)); render(); return; }
+  const t = D.tasks.find((x) => x.id === el.dataset.id);
+  if (!t) return;
+  if (act === 'rev-p1') { t.p = 1; toast('Dinaikkan ke P1'); }
+  if (act === 'rev-push') { const today = ymd(new Date()); const base = t.due && t.due > today ? parseYmd(t.due) : new Date(); t.due = ymd(addDays(base, 3)); gcalMark(t, 'task'); toast('Tenggat baru: ' + t.due.split('-').reverse().join('/')); }
+  if (act === 'rev-due7') { t.due = ymd(addDays(weekStart(new Date()), 11)); gcalMark(t, 'task'); toast('Tenggat: Jumat pekan depan'); }
+  putItem('tasks', t); render(); gcalFlush();
 }
 
 /* ---------- agenda mendatang & sisa data contoh ---------- */
@@ -1225,6 +1311,7 @@ stage.addEventListener('click', (e) => {
   if (act.startsWith('gcal-')) { gcalAction(act, el); return; }
   if (act === 'paste' || act === 'paste-in') { pasteClip(act === 'paste-in'); return; }
   if (act.startsWith('plan')) { planAction(act, el); return; }
+  if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
   if (act === 'save-work') { const a = stage.querySelector('#f-ws').value, b = stage.querySelector('#f-we').value; if (!a || !b || b <= a) { toast('Jam selesai harus setelah jam mulai'); return; } D.work = { start: a, end: b }; save(); remoteMeta({ work: D.work }); toast('Jam kerja disimpan'); return; }
   if (act === 'quote') { D.quoteOff = (D.quoteOff || 0) + 1; save(); render(); return; }
   if (act === 'add') openAdd(el.dataset.kind, el.dataset.j);
