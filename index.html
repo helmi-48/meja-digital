@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meja Digital</title>
 <meta name="claude:search" content="Wallpaper interaktif untuk laptop dan HP yang menggabungkan jam, jadwal sholat, agenda harian, daftar tugas per jabatan, dan timer fokus. Tersedia tiga tema ilustrasi: ruang kelas dengan papan kapur, meja kayu dilihat dari atas, dan meja kantor dengan kalender meja. Mirip dasbor produktivitas atau desktop planner.">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" id="mf">
+<script>if (/[?&]web\b/.test(location.search)) document.getElementById('mf').href = 'manifest-web.webmanifest';</script>
 <meta name="theme-color" content="#2E4A3C">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -58,6 +59,55 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .acct{background:#F1F3F5;border-radius:10px;padding:12px 14px;margin-bottom:6px;font-size:13px;font-weight:700}
 .err{color:#B3392A;font-size:12px;font-weight:700;margin:4px 0 8px}
 .toast{position:absolute;z-index:120;left:50%;bottom:24px;transform:translateX(-50%);background:#24282E;color:#fff;padding:9px 16px;border-radius:999px;font-size:13px;font-weight:700}
+
+/* ---- mode web (halaman penuh, banyak modul) ---- */
+html.web,body.web{overflow:auto;height:auto;min-height:100%;background:#F3F1EC!important}
+body.web #stage{position:static;transform:none!important;width:auto!important;height:auto!important;overflow:visible;min-height:100vh}
+body.web .toast{position:fixed;bottom:84px}
+body.web #modal{position:fixed}
+.wshell{display:flex;min-height:100vh;color:#24282E}
+.wside{width:236px;flex-shrink:0;background:#1E2A24;color:#E9EFE9;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.wside .brand{font:800 19px Nunito,sans-serif;padding:4px 10px 2px}
+.wside .sub{font-size:12px;opacity:.65;padding:0 10px 16px}
+.wnav{display:flex;align-items:center;gap:11px;width:100%;background:none;border:0;color:inherit;text-align:left;padding:10px 12px;border-radius:10px;font:700 14.5px Nunito,sans-serif;cursor:pointer;position:relative}
+.wnav:hover{background:rgba(255,255,255,.08)}
+.wnav.on{background:#F3F1EC;color:#1E2A24}
+.wnav svg{width:19px;height:19px;flex-shrink:0}
+.wnav .bd{margin-left:auto;background:#C0512E;color:#fff;border-radius:10px;font-size:11px;padding:1px 7px}
+.wmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.wtop{display:flex;align-items:center;gap:10px;padding:16px 28px;position:sticky;top:0;background:rgba(243,241,236,.94);backdrop-filter:blur(6px);z-index:20;border-bottom:1px solid #E4E1D9}
+.wtop h1{margin:0;font-size:21px;flex:1;min-width:0}
+.wtop .tb{height:36px;padding:0 14px;border-radius:999px;border:1.5px solid #CFCBC1;background:#fff;font:800 13px Nunito,sans-serif;color:#24282E}
+.wtop .tb.pri{background:#1E2A24;border-color:#1E2A24;color:#fff}
+.wtop .sync i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.wcontent{padding:22px 28px 110px;max-width:1120px;width:100%}
+.wcontent .panel{width:auto!important;max-width:none;max-height:none;box-shadow:0 1px 2px rgba(0,0,0,.06);border:1px solid #E6E2D8;padding:22px 24px;overflow:visible}
+.wcontent .panel > .acts:last-child [data-act="close"]:only-child{display:none}
+.wcontent .panel [data-act="close"]{display:none}
+.wcontent .panel > h2#mt:first-child{display:none}
+.wcard{background:#FFFDF8;border:1px solid #E6E2D8;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.wcard h3{margin:0 0 10px;font-size:13px;letter-spacing:1px;color:#6B737D}
+.wgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
+.wrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #F0EDE6}
+.wrow:last-child{border-bottom:0}
+.wpill{font-size:11px;font-weight:800;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.wchips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.wchip{border:1.5px solid #CFCBC1;background:#fff;color:#24282E;border-radius:16px;padding:5px 12px;font:700 13px Nunito,sans-serif;cursor:pointer}
+.wchip.on{background:#1E2A24;border-color:#1E2A24;color:#fff}
+.wbot{display:none}
+@media (max-width:860px){
+  .wside{display:none}
+  .wtop{padding:12px 16px}.wtop h1{font-size:19px}
+  .wcontent{padding:14px 12px 100px}
+  .wcontent .panel{padding:16px 14px}
+  .wgrid{grid-template-columns:1fr}
+  .wbot{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#1E2A24;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .wbot button{flex:1;background:none;border:0;color:#C9D3CC;display:flex;flex-direction:column;align-items:center;gap:2px;font:700 11px Nunito,sans-serif;padding:6px 0;min-height:52px;position:relative}
+  .wbot button.on{color:#fff}.wbot button.on svg{background:rgba(255,255,255,.16);border-radius:12px}
+  .wbot svg{width:40px;height:26px;padding:3px 10px}
+  .wbot .bd{position:absolute;top:2px;right:calc(50% - 22px);background:#C0512E;color:#fff;border-radius:9px;font-size:10px;padding:0 5px}
+  .wtop .hide-sm{display:none}
+}
 </style>
 </head>
 <body>
@@ -942,6 +992,7 @@ const stage = document.getElementById('stage');
 let lastRenderKey = '';
 function isPhone() { if (ui.forceLayout === 'hp') return true; if (ui.forceLayout === 'pc') return false; return innerWidth / innerHeight < 0.8; }
 function layout() {
+  if (WEB) return;
   const ph = isPhone(), W = ph ? 412 : 1440, H = ph ? 915 : 810;
   const s = Math.min(innerWidth / W, innerHeight / H);
   stage.style.width = W + 'px'; stage.style.height = H + 'px';
@@ -949,6 +1000,7 @@ function layout() {
   document.body.style.background = BODY_BG[theme()];
 }
 function render() {
+  if (WEB) { const v = vm(); renderWeb(v); tick(true); lastRenderKey = v.today + ' ' + v.nowMin; if (SCAN.stream) { if (!ui.modal || ui.modal.type !== 'scan') scanStop(); else scanAttach(); } if (ui.modal && ui.focusFirst) { const f = stage.querySelector('#f-title'); if (f) f.focus(); ui.focusFirst = false; } return; }
   const v = vm(), t = theme(), ph = isPhone();
   const scene = ph ? { kelas: pKelas, kayu: pKayu, kantor: pKantor }[t](v) : { kelas: dKelas, kayu: dKayu, kantor: dKantor }[t](v);
   const ctrl = ph
@@ -990,7 +1042,7 @@ function tick(force) {
   if (!force) {
     const key = ymd(now) + ' ' + (h * 60 + m);
     const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if (key !== lastRenderKey && !ui.modal && !typing) render();
+    if (key !== lastRenderKey && (!ui.modal || (WEB && PAGE_OF[ui.modal.type] && ['plan', 'review', 'wait', 'miss'].includes(ui.modal.type))) && !typing) render();
     else if (pendingRender && !typing && !(ui.modal && ui.modal.type === 'edit')) softRender();
   }
 }
@@ -1679,6 +1731,135 @@ async function bukuAction(act, el) {
   if (act === 'buku-del') { if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Yakin hapus?'; return; } delItem('books', m.b.id); toast('Buku dihapus'); ui.modal = { type: 'buku', f: 'all' }; render(); }
 }
 
+
+/* ---------- MODE WEB: halaman penuh dengan banyak modul ---------- */
+const WEB = params.has('web');
+const IC = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  tasks: '<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 11l3 3 5-6"/>',
+  agenda: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  plan: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  review: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  santri: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
+  uang: '<rect x="2.5" y="6" width="19" height="13" rx="2"/><path d="M2.5 10h19M16 15h2"/>',
+  buku: '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>',
+  wait: '<path d="M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9"/>',
+  miss: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 8v4l3 2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  focus: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
+};
+const ico = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+const PAGES = [['home', 'Beranda'], ['tasks', 'Tugas'], ['agenda', 'Agenda'], ['plan', 'Rencana Hari Ini'], ['review', 'Evaluasi Mingguan'], ['santri', 'Catatan Santri'], ['uang', 'Keuangan'], ['buku', 'Koleksi Buku'], ['wait', 'Menunggu pihak lain'], ['miss', 'Sesi terlewat'], ['settings', 'Pengaturan']];
+const PAGE_OF = { plan: 'plan', review: 'review', santri: 'santri', uang: 'uang', buku: 'buku', 'buku-edit': 'buku', scan: 'buku', wait: 'wait', miss: 'miss', settings: 'settings' };
+const PAGE_INIT = { plan: { type: 'plan' }, review: { type: 'review', offset: 0 }, santri: { type: 'santri' }, uang: { type: 'uang', tab: 'catat', typ: 'out', off: 0 }, buku: { type: 'buku', f: 'all' }, wait: { type: 'wait' }, miss: { type: 'miss' }, settings: { type: 'settings' } };
+function webBadges() {
+  const B = D.books || [];
+  return { tasks: D.tasks.filter((t) => !t.done && t.due && t.due < ymd(new Date())).length, wait: D.tasks.filter((t) => !t.done && t.waiting).length, miss: D.sample ? 0 : missedSessions().length, buku: B.filter(loanLate).length };
+}
+function webGo(p) {
+  ui.page = p; ui.wsub = null;
+  if (PAGE_INIT[p]) { ui.modal = JSON.parse(JSON.stringify(PAGE_INIT[p])); ui.pageState = ui.modal; } else { ui.modal = null; ui.pageState = null; }
+  try { localStorage.setItem('mejaDigital.page', p); } catch (e) {}
+  render(); scrollTo(0, 0);
+}
+function webTaskRow(t, today) {
+  const late = t.due && t.due < today;
+  return `<div class="wrow">${chk(t)}<span style="width:4px;align-self:stretch;border-radius:2px;background:${J[t.j || 'inbox'].c};flex-shrink:0"></span>
+    <span style="flex:1;min-width:0">${taskTitle(t, 'display:block;font-size:15px;font-weight:700;width:100%')}
+      <span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;font-size:12px;color:#6B737D;font-weight:700"><span>${esc(J[t.j || 'inbox'].n)}</span>${t.due ? `<span style="color:${late ? '#B3392A' : t.due === today ? '#C0512E' : '#6B737D'}">· ${esc(dueLabel(t.due, today))}</span>` : ''}${t.waiting ? '<span>· menunggu' + (t.waitWho ? ' ' + esc(t.waitWho) : '') + '</span>' : ''}</span></span>
+    <span class="wpill" style="background:${t.p === 1 ? '#FDE7E2' : t.p === 2 ? '#FFF3D6' : '#EEF0F2'};color:${t.p === 1 ? '#B3392A' : t.p === 2 ? '#9A6A00' : '#5E666F'}">${PRIO[t.p] || ''}</span></div>`;
+}
+function webAgRow(a) {
+  return `<div class="wrow"><span style="width:92px;flex-shrink:0;font:700 13px 'Space Mono',monospace;color:${a.conflict ? '#B3392A' : '#24282E'}">${a.time ? esc(a.time.replace(':', '.')) + (a.end ? '–' + esc(a.end.replace(':', '.')) : '') : 'Seharian'}</span>
+    <span style="width:4px;align-self:stretch;border-radius:2px;background:${(J[a.ext ? 'ext' : a.j || 'inbox'] || J.inbox).c};flex-shrink:0"></span>
+    <span style="flex:1;min-width:0">${a.isDue ? `<span style="font-size:15px;font-weight:700">⚑ ${esc(a.title)}</span>` : agTitle(a, 'font-size:15px;font-weight:700;width:100%;display:block')}
+    <span style="display:block;font-size:12px;color:#6B737D;font-weight:700">${a.ext ? esc(a.cal || 'Kalender') : a.isDue ? 'Tenggat tugas' : esc((J[a.j || 'inbox'] || J.inbox).n)}${a.routine ? ' · rutin' : ''}${a.conflict ? ' · <span style="color:#B3392A">bentrok</span>' : ''}</span></span></div>`;
+}
+function webHome(v) {
+  const np = nextPrayerText(), t = v.focusTask, B = webBadges();
+  const alerts = [];
+  if (B.miss) alerts.push(['miss', B.miss + ' sesi terlewat', 'Atur ulang']);
+  if (B.tasks) alerts.push(['tasks', B.tasks + ' tugas melewati tenggat', 'Lihat']);
+  if (B.buku) alerts.push(['buku', B.buku + ' buku belum kembali', 'Lihat']);
+  if (reviewReady() && D.reviewSeen !== ymd(weekStart(new Date()))) alerts.push(['review', 'Evaluasi pekan ini sudah siap', 'Buka']);
+  const prayers = v.prayers.map((p) => `<div style="flex:1;min-width:54px;text-align:center;padding:6px 2px;border-radius:8px;${p.n === np.n ? 'background:#1E2A24;color:#fff' : 'background:#F4F1EA'}"><div style="font-size:11px;font-weight:800;opacity:.75">${esc(p.n.toUpperCase())}</div><div style="font:700 14px 'Space Mono',monospace">${fmtMin(p.min)}</div></div>`).join('');
+  const q = v.quote;
+  return `${alerts.map(([p, txt, lbl]) => `<div class="wcard" style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:#FFF6DA;border-color:#F1E2B0"><b style="flex:1;font-size:14px">${esc(txt)}</b><button class="b2" style="min-height:34px;padding:4px 12px" data-act="nav" data-p="${p}">${lbl}</button></div>`).join('')}
+  <div class="wcard" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+    <div style="flex:1;min-width:200px"><div style="font:700 44px 'Space Mono',monospace;line-height:1" data-b="hm">${pad(v.now.getHours())}:${pad(v.now.getMinutes())}</div>
+      <div style="font-size:15px;font-weight:800;margin-top:6px">${esc(v.day)}, ${esc(v.dateLong)}</div><div style="font-size:13px;color:#6B737D;font-weight:700">${esc(v.hijri)} · ${esc(v.city)}</div></div>
+    <div style="text-align:right"><div style="font-size:12px;font-weight:800;color:#6B737D">SHOLAT BERIKUTNYA</div><div style="font-size:16px;font-weight:800" data-b="next">${esc(np.n + ' ' + np.t + ' · ' + np.cd)}</div></div>
+    <div style="display:flex;gap:6px;width:100%">${prayers}</div></div>
+  <div class="wgrid">
+    <div>
+      <div class="wcard"><h3>FOKUS</h3>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:180px"><div style="font-size:17px;font-weight:800">${t ? esc(t.title) : 'Belum ada tugas'}</div>${t ? `<div style="font-size:12px;color:#6B737D;font-weight:700">${esc(J[t.j || 'inbox'].n)} · <span data-b="mode">${modeLabel()}</span></div>` : ''}</div>
+        <span data-b="timer" style="font:700 34px 'Space Mono',monospace">${timerText()}</span></div>
+        <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="b1" data-act="timer-toggle" data-b="tbtn">${tmBtnLabel()}</button><button class="b2" data-act="timer-reset">Ulang</button><button class="b2" data-act="focus-on">Layar fokus penuh</button></div></div>
+      <div class="wcard"><h3 style="display:flex;justify-content:space-between">TARGET HARI INI <button class="lnk" data-act="nav" data-p="tasks" style="font-size:12px;letter-spacing:0;color:#2F6DB5">Semua tugas ›</button></h3>
+        ${v.active.slice(0, 6).map((x) => webTaskRow(x, v.today)).join('') || '<p class="hint">Tidak ada tugas aktif.</p>'}</div>
+    </div>
+    <div>
+      <div class="wcard"><h3 style="display:flex;justify-content:space-between">AGENDA HARI INI <button class="lnk" data-act="nav" data-p="agenda" style="font-size:12px;letter-spacing:0;color:#2F6DB5">Pekan ini ›</button></h3>
+        ${v.agenda.map(webAgRow).join('') || '<p class="hint">Tidak ada agenda hari ini.</p>'}</div>
+      <button class="wcard" data-act="quote" style="display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit">${quoteInner(q, { tag: '#C0512E', id: 15, idFont: 'Nunito,sans-serif', ar: 26 })}</button>
+      <div class="wcard"><h3>CATATAN</h3><textarea class="note" data-note="0" rows="5" style="font:15px Nunito,sans-serif" placeholder="Tulis catatan…">${esc((D.notes && D.notes[0]) || '')}</textarea></div>
+    </div>
+  </div>`;
+}
+function webTasks(v) {
+  const f = ui.wf || 'aktif', jf = ui.wj || '', q = (ui.wq || '').toLowerCase(), today = v.today;
+  let L = f === 'selesai' ? D.tasks.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)) : f === 'menunggu' ? v.active.filter((t) => t.waiting) : v.active.filter((t) => !t.waiting);
+  if (jf) L = L.filter((t) => (t.j || 'inbox') === jf);
+  if (q) L = L.filter((t) => (t.title + ' ' + (t.note || '')).toLowerCase().includes(q));
+  const chip = (k, l, cur, act) => `<button class="wchip ${cur === k ? 'on' : ''}" data-act="${act}" data-k="${k}">${l}</button>`;
+  return `<div class="wcard">
+    <div class="fld"><label for="f-wq">Cari tugas (judul dan isi pesan, termasuk yang sudah selesai)</label><input id="f-wq" value="${esc(ui.wq || '')}" placeholder="Misal: transkrip"></div>
+    <div class="wchips">${chip('aktif', 'Aktif', f, 'wf')}${chip('menunggu', 'Menunggu', f, 'wf')}${chip('selesai', 'Selesai', f, 'wf')}</div>
+    <div class="wchips">${chip('', 'Semua jabatan', jf, 'wj')}${[...JK, 'inbox'].map((k) => chip(k, J[k].n, jf, 'wj')).join('')}</div>
+    ${L.slice(0, 150).map((t) => webTaskRow(t, today)).join('') || '<p class="hint">Tidak ada tugas di sini.</p>'}
+    ${L.length > 150 ? `<p class="hint">Menampilkan 150 dari ${L.length}. Persempit dengan pencarian.</p>` : ''}</div>`;
+}
+function webAgenda(v) {
+  const days = [];
+  for (let i = 0; i < 14; i++) { const d = addDays(v.now, i), ds = ymd(d); days.push({ d, ds, items: agendaFor(ds, v.nowMin, v.today) }); }
+  return days.map((x) => `<div class="wcard"><h3 style="letter-spacing:0;font-size:14px;color:${x.ds === v.today ? '#C0512E' : '#24282E'}">${x.ds === v.today ? 'Hari ini' : x.ds === v.tomorrow ? 'Besok' : HARI[x.d.getDay()]}, ${x.d.getDate()} ${BULAN[x.d.getMonth()]}</h3>
+    ${x.items.map(webAgRow).join('') || '<p class="hint" style="margin:0">Kosong</p>'}</div>`).join('');
+}
+function webMore() {
+  const B = webBadges();
+  return `<div class="wcard" style="padding:6px 10px">${PAGES.filter(([k]) => !['home', 'tasks', 'agenda', 'uang'].includes(k)).map(([k, l]) => `<button class="wnav" data-act="nav" data-p="${k}" style="color:#24282E">${ico(k)}${esc(l)}${B[k] ? `<span class="bd">${B[k]}</span>` : ''}</button>`).join('')}
+    <button class="wnav" data-act="focus-on" style="color:#24282E">${ico('focus')}Layar fokus penuh</button></div>
+    <p class="hint" style="text-align:center">Wallpaper laptop tetap seperti biasa. Data di sini sama dan tersinkron.</p>`;
+}
+function renderWeb(v) {
+  document.body.classList.add('web'); document.documentElement.classList.add('web');
+  if (!ui.page) { let p0 = 'home'; try { p0 = localStorage.getItem('mejaDigital.page') || 'home'; } catch (e) {} if (!PAGES.some(([k]) => k === p0) && p0 !== 'more') p0 = 'home'; ui.page = p0; if (PAGE_INIT[p0]) { ui.modal = ui.modal || JSON.parse(JSON.stringify(PAGE_INIT[p0])); } }
+  // modul yang berbentuk jendela tampil sebagai halaman; jendela lain (ubah tugas, balas WA, dll) tetap melayang di atasnya
+  let overlay = null;
+  if (ui.modal && PAGE_OF[ui.modal.type]) { ui.page = PAGE_OF[ui.modal.type]; ui.pageState = ui.modal; }
+  else if (ui.modal) overlay = ui.modal;
+  else if (PAGE_INIT[ui.page] && !(ui.pageState && PAGE_OF[ui.pageState.type] === ui.page)) ui.pageState = JSON.parse(JSON.stringify(PAGE_INIT[ui.page]));
+  let content;
+  if (PAGE_INIT[ui.page]) { ui.modal = ui.pageState; content = modalHtml().replace('<div id="modal" data-act="close-bg">', '<div>'); }
+  else content = ui.page === 'tasks' ? webTasks(v) : ui.page === 'agenda' ? webAgenda(v) : ui.page === 'more' ? webMore() : webHome(v);
+  ui.modal = overlay;
+  const curOverlay = overlay ? modalHtml() : '';
+  if (!overlay && PAGE_INIT[ui.page]) ui.modal = ui.pageState;
+  const B = webBadges(), title = ui.page === 'more' ? 'Lainnya' : (PAGES.find(([k]) => k === ui.page) || ['', 'Beranda'])[1];
+  const ss = syncState();
+  const side = `<nav class="wside" aria-label="Menu utama"><div class="brand">Meja Digital</div><div class="sub">${esc(v.day)}, ${esc(v.dateShort)}</div>
+    ${PAGES.map(([k, l]) => `<button class="wnav ${ui.page === k ? 'on' : ''}" data-act="nav" data-p="${k}" ${ui.page === k ? 'aria-current="page"' : ''}>${ico(k)}${esc(l)}${B[k] ? `<span class="bd">${B[k]}</span>` : ''}</button>`).join('')}
+    <div style="flex:1"></div><button class="wnav" data-act="focus-on">${ico('focus')}Layar fokus penuh</button></nav>`;
+  const bot = `<nav class="wbot" aria-label="Menu utama">${[['home', 'Beranda'], ['tasks', 'Tugas'], ['agenda', 'Agenda'], ['uang', 'Keuangan'], ['more', 'Lainnya']].map(([k, l]) => { const on = ui.page === k || (k === 'more' && !['home', 'tasks', 'agenda', 'uang'].includes(ui.page)); const bd = k === 'more' ? (B.wait + B.miss + B.buku) : B[k]; return `<button class="${on ? 'on' : ''}" data-act="nav" data-p="${k}">${ico(k)}${l}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`; }).join('')}</nav>`;
+  const top = `<header class="wtop"><h1>${esc(title)}</h1>
+    <button class="tb sync hide-sm" data-act="nav" data-p="settings" title="${esc(ss.d)}"><i style="background:${ss.c}"></i>${esc(ss.t)}</button>
+    <button class="tb" data-act="paste">Tempel WA</button><button class="tb pri" data-act="add" data-kind="${ui.page === 'agenda' ? 'agenda' : 'task'}">＋ ${ui.page === 'agenda' ? 'Agenda' : 'Tugas'}</button></header>`;
+  const fph = innerWidth / innerHeight < 0.8, FW = fph ? 412 : 1440, FH = fph ? 915 : 810, fs = Math.min(innerWidth / FW, innerHeight / FH);
+  stage.innerHTML = D.focusMode ? `<div style="position:fixed;inset:0;overflow:hidden;background:#111"><div style="position:absolute;left:50%;top:50%;width:${FW}px;height:${FH}px;transform:translate(-50%,-50%) scale(${fs})">${focusScene(v, fph)}</div></div>${curOverlay}` + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '') : `<div class="wshell">${side}<div class="wmain">${top}<main class="wcontent">${content}</main></div>${bot}</div>${curOverlay}` + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '');
+}
+
 /* ---------- menu ---------- */
 function menuHtml() {
   const v0 = () => { const t = vm().focusTask; return t ? t.title.slice(0, 26) + (t.title.length > 26 ? '…' : '') : ''; };
@@ -2046,6 +2227,7 @@ stage.addEventListener('change', (e) => {
 stage.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ui.modal && ui.modal.type === 'uang' && (e.target.id === 'f-amt' || e.target.id === 'f-mnote')) { e.preventDefault(); uangAction('uang-save', e.target); } });
 let noteT;
 stage.addEventListener('input', (e) => {
+  if (e.target.id === 'f-wq') { ui.wq = e.target.value; const pos = e.target.selectionStart; render(); const f = stage.querySelector('#f-wq'); if (f) { f.focus(); f.setSelectionRange(pos, pos); } return; }
   if (e.target.id === 'f-bq') { ui.modal.q = e.target.value; const pos = e.target.selectionStart; render(); const f = stage.querySelector('#f-bq'); if (f) { f.focus(); f.setSelectionRange(pos, pos); } return; }
   if (e.target.id === 'f-sq') { ui.modal.q = e.target.value; const pos = e.target.selectionStart; render(); const f = stage.querySelector('#f-sq'); if (f) { f.focus(); f.setSelectionRange(pos, pos); } return; }
   const n = e.target.dataset && e.target.dataset.note;
@@ -2076,7 +2258,10 @@ stage.addEventListener('click', (e) => {
   if (act === 'review' || act.startsWith('rev-')) { reviewAction(act, el); return; }
   if (act === 'miss' || act.startsWith('miss-')) { missAction(act, el); return; }
   if (act === 'santri' || (act.startsWith('santri-') && act !== 'santri-q')) { santriAction(act, el); return; }
-  if (act === 'menu') { ui.modal = { type: 'menu' }; render(); return; }
+  if (act === 'menu') { if (WEB) { webGo('more'); return; } ui.modal = { type: 'menu' }; render(); return; }
+  if (act === 'nav') { webGo(el.dataset.p); return; }
+  if (act === 'wf') { ui.wf = el.dataset.k; render(); return; }
+  if (act === 'wj') { ui.wj = el.dataset.k; render(); return; }
   if (act === 'uang' || act.startsWith('uang-')) { uangAction(act, el); return; }
   if (act === 'buku' || act.startsWith('buku-')) { if (ui.modal && ui.modal.type === 'scan') scanStop(); bukuAction(act, el); return; }
   if (act === 'focus-on' || act === 'focus-exit' || act === 'focus-done') { focusAction(act, el); return; }
@@ -2131,7 +2316,7 @@ addEventListener('storage', (e) => { if (e.key === KEY && !ui.modal) { try { D =
 stage.dataset.ph = String(isPhone());
 const shared = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n').trim();
 if (shared) { ui.modal = { type: 'edit', kind: 'task', share: shared, src: 'WhatsApp · ' + ymd(new Date()) }; history.replaceState(null, '', location.pathname); }
-if (!ui.modal && isPhone() && autoPlanDue()) { ui.modal = { type: 'plan' }; D.planShown = ymd(new Date()); save(); }
+if (!WEB && !ui.modal && isPhone() && autoPlanDue()) { ui.modal = { type: 'plan' }; D.planShown = ymd(new Date()); save(); }
 render();
 initCloud();
 addEventListener('online', () => { if (CL.on && !CL.ready) initCloud(); });

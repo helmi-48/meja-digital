@@ -1,5 +1,5 @@
 // Service worker Meja Digital: membuat aplikasi bisa dipasang di HP dan tetap terbuka saat offline.
-const CACHE = 'meja-digital-v21';
+const CACHE = 'meja-digital-v22';
 const SHELL = ['./', './index.html', './firebase-config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
