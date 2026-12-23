@@ -10,9 +10,10 @@
  *
  * Versi 2: mendukung agenda rutin mingguan (acara berulang).
  * Versi 3: ringkasan pagi otomatis lewat email.
+ * Versi 4: harga saham BEI (tertunda) dan peringatan harga lewat email.
  * Jangan bagikan KUNCI di bawah ke orang lain.
  */
-const VERSI = 3;
+const VERSI = 4;
 const KUNCI = 'GANTI_DENGAN_KUNCI_ANDA';
 const NAMA_KALENDER = 'Meja Digital';
 const ZONA = 'Asia/Jakarta';
@@ -55,6 +56,7 @@ function doPost(e) {
     const b = JSON.parse(e.postData.contents);
     if (b.secret !== KUNCI) return keluar_({ ok: false, error: 'kunci salah' });
     if (b.ping) return keluar_({ ok: true, pong: true, kalender: NAMA_KALENDER, versi: VERSI });
+    if (b.quotes) return keluar_({ ok: true, versi: VERSI, quotes: hargaSaham_(b.quotes.codes || [], b.quotes.range || '1y') });
     if (b.brief) {
       PropertiesService.getScriptProperties().setProperty('brief', JSON.stringify(b.brief));
       if (b.briefTest) kirimRingkasan_(true);
@@ -181,6 +183,7 @@ function doGet(e) {
 function jamRingkasan() {
   const pr = PropertiesService.getScriptProperties();
   const br = JSON.parse(pr.getProperty('brief') || 'null');
+  try { cekPeringatan_(br); } catch (e) {}
   if (!br || !br.on) return;
   const now = new Date(), jam = Number(Utilities.formatDate(now, ZONA, 'H')), hari = Utilities.formatDate(now, ZONA, 'yyyy-MM-dd');
   if (jam < Number(br.hour || 5) || pr.getProperty('briefSent') === hari) return;
@@ -234,4 +237,47 @@ function kirimRingkasan_(uji) {
     + (q ? sec('TADZKIRAH', (q.ar ? '<div dir="rtl" style="font:22px serif;color:#24282E">' + esc_(q.ar) + '</div>' : '') + '<div style="font:italic 15px Georgia,serif;color:#24282E">' + esc_(q.id) + '</div>') : '')
     + '<p style="font:12px Arial;color:#9AA3AD;margin-top:26px">Dikirim otomatis oleh Meja Digital' + (br.at ? ' · data tugas per ' + esc_(br.at) : '') + '. Atur atau matikan di Pengaturan → Google Calendar.</p></div>';
   MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: (uji ? '[Contoh] ' : '') + 'Ringkasan pagi · ' + tgl, htmlBody: html, name: 'Meja Digital' });
+}
+
+
+/* ---------- Harga saham & peringatan (versi 4) ---------- */
+function simbol_(kode) { kode = String(kode || '').toUpperCase().trim(); return kode === 'IHSG' ? '^JKSE' : kode + '.JK'; }
+/** Mengambil harga harian (tertunda) dari Yahoo Finance untuk kode-kode BEI, mis. BBCA, TLKM, IHSG. */
+function hargaSaham_(kode, range) {
+  kode = kode.slice(0, 40);
+  const req = kode.map(function (k) {
+    return { url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(simbol_(k)) + '?range=' + (range === '6mo' ? '6mo' : '1y') + '&interval=1d', muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } };
+  });
+  const res = req.length ? UrlFetchApp.fetchAll(req) : [];
+  const out = {};
+  res.forEach(function (r, i) {
+    const k = kode[i];
+    try {
+      const j = JSON.parse(r.getContentText()), c = j.chart.result[0], m = c.meta;
+      const close = (c.indicators.quote[0].close || []).filter(function (x) { return x != null; }).map(function (x) { return Math.round(x * 100) / 100; });
+      const p = m.regularMarketPrice || close[close.length - 1];
+      const prev = close.length > 1 ? close[close.length - 2] : m.chartPreviousClose;
+      out[k] = { p: p, prev: prev, hist: close, cur: m.currency || 'IDR', name: m.longName || m.shortName || '', t: m.regularMarketTime ? m.regularMarketTime * 1000 : Date.now() };
+    } catch (e) { out[k] = { err: 'tidak ditemukan' }; }
+  });
+  return out;
+}
+/** Dipanggil dari pemicu tiap jam; hanya pada jam bursa Senin–Jumat. */
+function cekPeringatan_(br) {
+  const al = (br && br.alerts) || [];
+  if (!al.length) return;
+  const now = new Date(), dw = Number(Utilities.formatDate(now, ZONA, 'u')), jam = Number(Utilities.formatDate(now, ZONA, 'H'));
+  if (dw > 5 || jam < 9 || jam > 16) return;
+  const hari = Utilities.formatDate(now, ZONA, 'yyyy-MM-dd'), pr = PropertiesService.getScriptProperties();
+  const sent = JSON.parse(pr.getProperty('alertSent') || '{}');
+  const q = hargaSaham_(al.map(function (a) { return a.code; }), '6mo');
+  const pesan = [];
+  al.forEach(function (a) {
+    const x = q[a.code]; if (!x || !x.p) return;
+    if (a.above && x.p >= a.above && sent[a.code + '>'] !== hari) { pesan.push(a.code + ' ' + x.p.toLocaleString('id-ID') + ' (naik ke ≥ ' + a.above.toLocaleString('id-ID') + ')'); sent[a.code + '>'] = hari; }
+    if (a.below && x.p <= a.below && sent[a.code + '<'] !== hari) { pesan.push(a.code + ' ' + x.p.toLocaleString('id-ID') + ' (turun ke ≤ ' + a.below.toLocaleString('id-ID') + ')'); sent[a.code + '<'] = hari; }
+  });
+  pr.setProperty('alertSent', JSON.stringify(sent));
+  if (pesan.length) MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'Peringatan harga: ' + pesan.map(function (m) { return m.split(' ')[0]; }).join(', '), name: 'Meja Digital',
+    htmlBody: '<div style="font:15px/1.6 Arial,sans-serif;color:#24282E"><b>Peringatan harga saham</b><ul>' + pesan.map(function (m) { return '<li>' + esc_(m) + '</li>'; }).join('') + '</ul><p style="font-size:12px;color:#9AA3AD">Harga tertunda, diperiksa setiap jam pada jam bursa. Bukan saran jual/beli. Atur di Meja Digital → Saham → Watchlist.</p></div>' });
 }
