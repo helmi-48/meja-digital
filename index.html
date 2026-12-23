@@ -242,6 +242,7 @@ function subscribe() {
       if (m.work) D.work = m.work;
       if (Array.isArray(m.routine)) D.routine = m.routine;
       if (m.budget) D.budget = m.budget;
+      if (m.brief) D.brief = m.brief;
       if (m.gcal) { const was = gcalOn(); D.gcal = m.gcal; if (!was && gcalOn()) setTimeout(() => { gcalPull(); gcalFlush(); }, 500); }
       if (Array.isArray(m.sessions)) D.sessions = m.sessions;
       if (typeof m.lat === 'number') { D.lat = m.lat; D.lng = m.lng; D.city = m.city || D.city; }
@@ -332,7 +333,7 @@ async function gcalFlush() {
   const fresh = (x) => gcalMine.has(x.id) || !x.gcalAt || Date.now() - x.gcalAt > 120e3;
   const pend = [].concat(D.agenda.filter((a) => a.gcalPending && fresh(a)).map((a) => ['agenda', a]), D.tasks.filter((t) => t.gcalPending && fresh(t)).map((t) => ['tasks', t]), (D.routine || []).filter((r) => r.gcalPending && fresh(r)).map((r) => ['routine', r]));
   const trash = D.gcalTrash || [];
-  if (!pend.length && !trash.length) return;
+  if (!pend.length && !trash.length) { briefSync(); return; }
   gcalBusy = true;
   let rtErr = false;
   try {
@@ -357,6 +358,7 @@ async function gcalFlush() {
     }
   } catch (e) { ui.gcalErr = 'Belum terkirim ke Google Calendar (' + (e.message || 'koneksi') + '). Akan dicoba lagi otomatis.'; }
   gcalBusy = false;
+  briefSync();
 }
 function gcalDelete(gid) {
   if (!gcalOn() || !gid) return;
@@ -386,6 +388,7 @@ function gcalHtml() {
   return `<div class="acct"><span style="color:#3BB273">●</span> Tersambung. Agenda &amp; tenggat dikirim ke kalender <b>Meja Digital</b> dengan pengingat.
       ${ui.extAt ? `<div class="hint" style="margin:6px 0 0">Kalender lain terakhir dibaca ${new Date(ui.extAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.${pend ? ' ' + pend + ' perubahan menunggu dikirim.' : ''}</div>` : ''}</div>${err}
     ${cals ? `<p class="hint" style="margin:8px 0 6px">Kalender yang ikut tampil di papan:</p>${cals}` : ''}
+    ${briefHtml()}
     <div class="acts" style="justify-content:flex-start"><button class="b2" data-act="gcal-pull">Perbarui sekarang</button><button class="b2" data-act="gcal-all">Kirim ulang semua</button><button class="b3" data-act="gcal-off" style="margin-right:0">Putuskan</button></div>`;
 }
 async function gcalAction(act, el) {
@@ -1732,6 +1735,49 @@ async function bukuAction(act, el) {
 }
 
 
+
+/* ---------- ringkasan pagi lewat email (dikirim skrip Google, data dititipkan dari sini) ---------- */
+function briefPayload() {
+  const today = ymd(new Date()), lim = ymd(addDays(new Date(), 7)), jn = (t) => (J[t.j || 'inbox'] || J.inbox).n;
+  const act = D.tasks.filter((t) => !t.done);
+  const B = D.books || [];
+  return {
+    on: !!(D.brief && D.brief.on), hour: (D.brief && D.brief.hour) || 5, hide: (D.gcal && D.gcal.hide) || [],
+    tasks: act.filter((t) => t.due && t.due <= lim).map((t) => ({ t: t.title, j: jn(t), due: t.due, p: t.p })),
+    targets: vm().active.filter((t) => !t.waiting).slice(0, 5).map((t) => ({ t: t.title, j: jn(t), p: t.p })),
+    waiting: act.filter((t) => t.waiting).map((t) => ({ t: t.title, who: t.waitWho || '', days: waitDays(t) })),
+    books: { reading: B.filter((b) => b.status === 'baca').map((b) => b.title), loans: B.filter((b) => b.loan).map((b) => ({ t: b.title, who: b.loan.who, due: b.loan.due || '' })) },
+    quotes: QUOTES.map((q) => (q[0] ? { ar: q[0], id: q[1] } : { id: q[1] }))
+  };
+}
+let briefBusy = false;
+async function briefSync(force, test) {
+  if (!gcalOn() || briefBusy || !D.brief || (!D.brief.on && !force)) return;
+  const pl = briefPayload(), h = JSON.stringify(pl);
+  if (!force && h === D.briefHash && Date.now() - (D.briefAt || 0) < 6 * 3600e3) return;
+  briefBusy = true;
+  try {
+    pl.at = new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const r = await gcalPost({ brief: pl, briefTest: !!test });
+    if (!r.ok || !r.briefOk) throw new Error(r.ok ? 'old' : r.error || 'gagal');
+    D.briefHash = h; D.briefAt = Date.now(); if (r.email) D.briefEmail = r.email; save(); ui.briefErr = '';
+    if (test) toast('Contoh ringkasan dikirim ke ' + (r.email || 'email Anda'));
+  } catch (e) {
+    ui.briefErr = e.message === 'old' ? 'Skrip kalender perlu diperbarui ke versi 3 dan fungsi setup dijalankan sekali (lihat panduan).' : 'Ringkasan belum terkirim (' + (e.message || 'koneksi') + ').';
+    if (test) toast('Gagal: ' + ui.briefErr);
+  }
+  briefBusy = false; if (ui.modal && ui.modal.type === 'settings') softRender(true);
+}
+function briefHtml() {
+  const b = D.brief || {};
+  return `<h3>Ringkasan pagi lewat email</h3>
+    <label class="chkline"><input type="checkbox" id="f-bron" ${b.on ? 'checked' : ''}> Kirimi saya ringkasan setiap pagi</label>
+    <div class="fld" style="max-width:220px"><label for="f-brh">Jam kirim</label><select id="f-brh">${[4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${(b.hour || 5) === h ? 'selected' : ''}>${pad(h)}.00</option>`).join('')}</select></div>
+    <p class="hint" style="margin-top:-4px">Isinya agenda hari ini, tenggat (terlambat, hari ini, besok), target utama, tugas yang menunggu, buku yang sedang dibaca atau harus kembali, dan tadzkirah. Dikirim ke ${D.briefEmail ? '<b>' + esc(D.briefEmail) + '</b>' : 'email akun Google pemilik skrip'}; notifikasi Gmail di HP jadi pengingat pagi. Data tugas dititipkan ke skrip setiap kali Meja Digital terbuka.</p>
+    ${ui.briefErr ? `<div class="err">${esc(ui.briefErr)}</div>` : ''}
+    <div class="acts" style="justify-content:flex-start;margin-top:0"><button class="b2" data-act="brief-test">Kirim contoh sekarang</button></div>`;
+}
+
 /* ---------- MODE WEB: halaman penuh dengan banyak modul ---------- */
 const WEB = params.has('web');
 const IC = {
@@ -2208,6 +2254,7 @@ function saveForm(markDone) {
 }
 stage.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.id === 'f-bron' || el.id === 'f-brh') { D.brief = { on: stage.querySelector('#f-bron').checked, hour: Number(stage.querySelector('#f-brh').value) }; save(); remoteMeta({ brief: D.brief }); briefSync(true); toast(D.brief.on ? 'Ringkasan pagi aktif, pukul ' + pad(D.brief.hour) + '.00' : 'Ringkasan pagi dimatikan'); return; }
   if (el.dataset && el.dataset.act === 'focus-pick') { focusAction('focus-pick', el); return; }
   if (el.id === 'f-bfile' && el.files && el.files[0]) {
     el.files[0].text().then((txt) => { try { const o = JSON.parse(txt); backupRestore(o); ui.modal = null; toast('Cadangan dipulihkan: ' + o.tasks.length + ' tugas'); render(); } catch (er) { toast('File cadangan tidak dikenali'); } });
@@ -2260,6 +2307,8 @@ stage.addEventListener('click', (e) => {
   if (act === 'santri' || (act.startsWith('santri-') && act !== 'santri-q')) { santriAction(act, el); return; }
   if (act === 'menu') { if (WEB) { webGo('more'); return; } ui.modal = { type: 'menu' }; render(); return; }
   if (act === 'nav') { webGo(el.dataset.p); return; }
+  if (act === 'brief-test') { D.brief = D.brief || { on: false, hour: 5 }; briefSync(true, true); toast('Mengirim contoh…'); return; }
+
   if (act === 'wf') { ui.wf = el.dataset.k; render(); return; }
   if (act === 'wj') { ui.wj = el.dataset.k; render(); return; }
   if (act === 'uang' || act.startsWith('uang-')) { uangAction(act, el); return; }

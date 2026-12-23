@@ -9,9 +9,10 @@
  *    yang dibagikan ke akun ini) agar tampil di wallpaper.
  *
  * Versi 2: mendukung agenda rutin mingguan (acara berulang).
+ * Versi 3: ringkasan pagi otomatis lewat email.
  * Jangan bagikan KUNCI di bawah ke orang lain.
  */
-const VERSI = 2;
+const VERSI = 3;
 const KUNCI = 'GANTI_DENGAN_KUNCI_ANDA';
 const NAMA_KALENDER = 'Meja Digital';
 const ZONA = 'Asia/Jakarta';
@@ -24,7 +25,9 @@ const PENGINGAT_TENGGAT = [1440, 0];  // H-1 pukul 07.00 dan hari H pukul 07.00
 /** Jalankan sekali dari editor untuk memberi izin & membuat kalender. */
 function setup() {
   const c = kalender_();
-  Logger.log('Siap. Kalender: ' + c.getName());
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'jamRingkasan') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('jamRingkasan').timeBased().everyHours(1).create();
+  Logger.log('Siap. Kalender: ' + c.getName() + '. Ringkasan pagi dikirim ke ' + Session.getEffectiveUser().getEmail());
 }
 
 function kalender_() {
@@ -52,6 +55,11 @@ function doPost(e) {
     const b = JSON.parse(e.postData.contents);
     if (b.secret !== KUNCI) return keluar_({ ok: false, error: 'kunci salah' });
     if (b.ping) return keluar_({ ok: true, pong: true, kalender: NAMA_KALENDER, versi: VERSI });
+    if (b.brief) {
+      PropertiesService.getScriptProperties().setProperty('brief', JSON.stringify(b.brief));
+      if (b.briefTest) kirimRingkasan_(true);
+      return keluar_({ ok: true, briefOk: true, versi: VERSI, email: Session.getEffectiveUser().getEmail() });
+    }
     const c = kalender_();
     const hasil = (b.ops || []).map(function (op) {
       try { return terapkan_(c, op); }
@@ -165,4 +173,65 @@ function doGet(e) {
     });
   });
   return keluar_({ ok: true, calendars: daftar, events: acara });
+}
+
+
+/* ---------- Ringkasan pagi lewat email (versi 3) ---------- */
+/** Dipanggil pemicu setiap jam; mengirim sekali sehari pada jam yang dipilih di Meja Digital. */
+function jamRingkasan() {
+  const pr = PropertiesService.getScriptProperties();
+  const br = JSON.parse(pr.getProperty('brief') || 'null');
+  if (!br || !br.on) return;
+  const now = new Date(), jam = Number(Utilities.formatDate(now, ZONA, 'H')), hari = Utilities.formatDate(now, ZONA, 'yyyy-MM-dd');
+  if (jam < Number(br.hour || 5) || pr.getProperty('briefSent') === hari) return;
+  kirimRingkasan_(false);
+  pr.setProperty('briefSent', hari);
+}
+/** Jalankan dari editor untuk mencoba mengirim sekarang. */
+function cobaRingkasan() { kirimRingkasan_(true); }
+
+function esc_(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+function kirimRingkasan_(uji) {
+  const br = JSON.parse(PropertiesService.getScriptProperties().getProperty('brief') || '{}');
+  const now = new Date(), fmt = function (d, f) { return Utilities.formatDate(d, ZONA, f); };
+  const hari = fmt(now, 'yyyy-MM-dd'), besok = fmt(new Date(now.getTime() + 864e5), 'yyyy-MM-dd');
+  const HARI = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
+  const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const dw = Number(fmt(now, 'u')) % 7, tgl = HARI[dw] + ', ' + Number(fmt(now, 'd')) + ' ' + BLN[Number(fmt(now, 'M')) - 1] + ' ' + fmt(now, 'yyyy');
+  // agenda hari ini dari semua kalender (termasuk agenda & rutin Meja Digital)
+  const dari = waktu_(hari, '00:00'), sampai = waktu_(hari, '23:59'), sembunyi = br.hide || [];
+  const acara = [];
+  CalendarApp.getAllCalendars().forEach(function (c) {
+    if (sembunyi.indexOf(c.getName()) >= 0) return;
+    c.getEvents(dari, sampai).forEach(function (ev) {
+      const t = ev.getTitle();
+      if (t.indexOf('⚑ Tenggat') === 0) return;
+      acara.push({ jam: ev.isAllDayEvent() ? '' : fmt(ev.getStartTime(), 'HH.mm') + '–' + fmt(ev.getEndTime(), 'HH.mm'), t: t.replace(/^↻ /, ''), cal: c.getName() === NAMA_KALENDER ? '' : c.getName() });
+    });
+  });
+  acara.sort(function (a, b) { return (a.jam || '00') < (b.jam || '00') ? -1 : 1; });
+  const tugas = br.tasks || [];
+  const telat = tugas.filter(function (x) { return x.due && x.due < hari; });
+  const kini = tugas.filter(function (x) { return x.due === hari; });
+  const bsk = tugas.filter(function (x) { return x.due === besok; });
+  const sec = function (judul, isi) { return isi ? '<h3 style="font:800 13px Arial,sans-serif;letter-spacing:1px;color:#6B737D;margin:22px 0 8px">' + judul + '</h3>' + isi : ''; };
+  const li = function (arr, f) { return arr.length ? '<ul style="margin:0;padding-left:18px;font:15px/1.6 Arial,sans-serif;color:#24282E">' + arr.map(function (x) { return '<li>' + f(x) + '</li>'; }).join('') + '</ul>' : ''; };
+  const tg = function (x) { return esc_(x.t) + ' <span style="color:#6B737D">· ' + esc_(x.j || '') + (x.p ? ' · P' + x.p : '') + '</span>'; };
+  let q = (br.quotes || [])[Math.floor(Math.random() * Math.max(1, (br.quotes || []).length))];
+  const buku = br.books || {};
+  const loans = (buku.loans || []).filter(function (l) { return l.due && l.due <= besok; });
+  const html = '<div style="max-width:560px;margin:auto;padding:8px 4px">'
+    + '<div style="font:800 22px Arial,sans-serif;color:#1E2A24">Assalamu\'alaikum, selamat pagi.</div>'
+    + '<div style="font:15px Arial,sans-serif;color:#6B737D;margin-top:4px">' + esc_(tgl) + '</div>'
+    + sec('AGENDA HARI INI', acara.length ? li(acara, function (a) { return '<b>' + esc_(a.jam || 'Seharian') + '</b> ' + esc_(a.t) + (a.cal ? ' <span style="color:#6B737D">· ' + esc_(a.cal) + '</span>' : ''); }) : '<p style="font:15px Arial;color:#6B737D;margin:0">Tidak ada agenda.</p>')
+    + sec('<span style="color:#B3392A">MELEWATI TENGGAT</span>', li(telat, tg))
+    + sec('TENGGAT HARI INI', li(kini, tg))
+    + sec('TENGGAT BESOK', li(bsk, tg))
+    + sec('TARGET UTAMA', li(br.targets || [], tg))
+    + sec('MENUNGGU PIHAK LAIN', li(br.waiting || [], function (w) { return esc_(w.t) + ' <span style="color:#6B737D">· ' + esc_(w.who || '') + ' · ' + w.days + ' hari</span>'; }))
+    + sec('BUKU', li((buku.reading || []).map(function (t) { return { t: t, r: 1 }; }).concat(loans.map(function (l) { return { t: l.t, l: l }; })), function (x) { return x.r ? 'Sedang dibaca: ' + esc_(x.t) : '<span style="color:#B3392A">' + esc_(x.t) + ' dipinjam ' + esc_(x.l.who) + (x.l.due < hari ? ' — terlambat' : ' — kembali ' + (x.l.due === hari ? 'hari ini' : 'besok')) + '</span>'; }))
+    + (q ? sec('TADZKIRAH', (q.ar ? '<div dir="rtl" style="font:22px serif;color:#24282E">' + esc_(q.ar) + '</div>' : '') + '<div style="font:italic 15px Georgia,serif;color:#24282E">' + esc_(q.id) + '</div>') : '')
+    + '<p style="font:12px Arial;color:#9AA3AD;margin-top:26px">Dikirim otomatis oleh Meja Digital' + (br.at ? ' · data tugas per ' + esc_(br.at) : '') + '. Atur atau matikan di Pengaturan → Google Calendar.</p></div>';
+  MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: (uji ? '[Contoh] ' : '') + 'Ringkasan pagi · ' + tgl, htmlBody: html, name: 'Meja Digital' });
 }
